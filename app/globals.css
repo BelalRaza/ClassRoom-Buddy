@@ -195,10 +195,12 @@ button.linkish { background: none; border: none; padding: 4px 0; color: var(--hi
 
 /* doubt box: floating button + panel (bottom sheet on phones) */
 .fab-space { height: 72px; }
-.doubt-fab { position: fixed; right: 20px; bottom: 20px; z-index: 61; border: none; border-radius: 999px; padding: 12px 18px; background: var(--hint); color: #fff; font-weight: 700; box-shadow: 0 6px 20px rgba(30, 40, 90, .25); }
+/* Laptop: right side, so the panel never covers the student's working (left column); lifted above the
+   hosting badge (Netlify's "Powered by" sits bottom-right). Phone: bottom-left, see the media query. */
+.doubt-fab { position: fixed; right: 20px; bottom: 84px; z-index: 61; border: none; border-radius: 999px; padding: 12px 18px; background: var(--hint); color: #fff; font-weight: 700; box-shadow: 0 6px 20px rgba(30, 40, 90, .25); }
 .doubt-fab:hover { background: #33449c; }
 .doubt-fab .dot { position: absolute; top: 4px; right: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); border: 2px solid #fff; }
-.doubt-panel { position: fixed; right: 20px; bottom: 80px; z-index: 60; width: 390px; max-width: calc(100vw - 40px); height: min(580px, calc(100vh - 110px));
+.doubt-panel { position: fixed; right: 20px; bottom: 144px; z-index: 60; width: 390px; max-width: calc(100vw - 40px); height: min(560px, calc(100vh - 170px));
   display: flex; flex-direction: column; background: #fff; border: 1px solid #d6dbf5; border-radius: 16px; box-shadow: 0 16px 48px rgba(30, 40, 90, .22);
   opacity: 0; transform: translateY(14px); visibility: hidden; pointer-events: none; transition: opacity .18s ease, transform .18s ease, visibility .18s; }
 /* visible at once when opening (so the input can take focus), hidden only after the fade when closing */
@@ -213,5 +215,5 @@ button.linkish { background: none; border: none; padding: 4px 0; color: var(--hi
   .doubt-panel { left: 0; right: 0; bottom: 0; width: 100%; max-width: none; height: 75vh; height: 75dvh; border-radius: 18px 18px 0 0; }
   .doubt-input { border-radius: 0; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
   .doubt-fab.open { display: none; } /* the sheet has its own minimise button */
-  .doubt-fab { right: 14px; bottom: 14px; }
+  .doubt-fab { right: auto; left: 14px; bottom: max(14px, env(safe-area-inset-bottom)); }
 }
