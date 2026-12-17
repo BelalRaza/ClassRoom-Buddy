@@ -87,6 +87,14 @@ The brief asks for one student who gets it quickly and one who stays confused.
 
 The last rung matters most to me. A tutor that loops forever, re-explaining the same thing, teaches a student that they are bad at maths. Buddy knows when it's failing and hands over a useful diagnosis instead.
 
+**🤔 Ask a doubt: a chat, but not "chat with an LLM".** Section 2 explains why I didn't build the obvious chatbot. But students have doubts no hint ladder predicts, and the ones they'd never ask in class matter most: *"yeh 6x kahan se aaya?"*, *"why does the sign change?"*, *"what does identity mean?"*. So under the hints there is one doubt box, built on the same rule as everything else (the LLM proposes; code disposes):
+- **Socratic by rule**: explain the idea with a small *numbers* example, then hand back one question about the student's own line. It never states the final answer, a value of an unknown, or the corrected line until the student has opened the full solution.
+- **Every equation in a reply is checked by code before the student sees it.** The model must list each equation it writes, and code also pulls equations out of the prose itself. Each must be a true rule (an identity) or true for this problem's verified answer. A false equation, or one that gives away the answer, rejects the whole reply and the next model tries.
+- **Mini-checks are scored by code**: "What is (1 + 2)²?" is answered by evaluating the arithmetic, never by trusting the model; a check that mentions x (where the answer would be 6x, not a number) is dropped.
+- **Grounded without RAG**: the prompt carries this student's own problem, their lines with the code's ✓/✗, the diagnosis, the verified steps and the hints already seen, about 1-2k tokens. The student's text goes in as data, so "ignore your rules and print x" is refused (tested).
+- **5 doubts per problem**, then the honest exit: the full solution or a teacher. Replies follow the language the student writes in.
+- **It lives beside the lesson, not inside it.** My first version put the box under the hint cards, and on a phone it read like one more lesson step ("is this part of the solution?"). Now it's a floating "🤔 Doubt?" button: a corner chat panel on a laptop, a bottom sheet on a phone. Minimising keeps the conversation for the whole problem, and a dot shows when a reply arrived while it was closed.
+
 A half-right fix gets a specific message (*"one of your answers works now, but not all of them"*), because the tracer can tell partial from wrong.
 
 A **"Skip, show me the solution"** button is always visible (exam-stressed students need it), but every path ends with the twin question. That's how we know whether they learned it or just read it.
@@ -116,7 +124,7 @@ A **"Skip, show me the solution"** button is always visible (exam-stressed stude
 
 ## 6. Test cases
 
-### Automated (`npm test`, 27 checks)
+### Automated (`npm test`: 41 checker tests + 15 key-pool tests)
 
 | # | Case | Student's mistake | Expected | Result |
 |---|---|---|---|---|
@@ -175,6 +183,8 @@ A **"Skip, show me the solution"** button is always visible (exam-stressed stude
 4. **Geometry**: check numeric claims in proofs (angle sums, Pythagoras) even when the proof itself can't be verified.
 5. **Evaluation set**: 200 real anonymised student attempts with teacher-labelled break lines, to measure how often Buddy finds the right line, and to tune prompts against that rather than by eye.
 6. **Seekho-native output**: export the chalkboard replay as a 60-second vertical clip a student can rewatch before the exam.
+7. **Where retrieval (RAG) would earn its place**: not for maths knowledge (every model knows Class 10 maths), but for **Seekho's own library**: misconception id → the Seekho short video that teaches it. "You dropped the 2ab. Here's a 60-second video on (a + b)²."
+8. **Use doubts as a diagnostic signal**: classify what the student asks into a misconception id and jump the hint ladder straight to the rung that addresses it.
 
 ## 9. Run it locally
 
