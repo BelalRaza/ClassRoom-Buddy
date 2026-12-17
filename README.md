@@ -132,6 +132,7 @@ A **"Skip, show me the solution"** button is always visible (exam-stressed stude
 | Meera, `(sinθ+cosθ)²` (photo) | exact | line 1 (code) | bug · missing middle term | ~8 s |
 | Kabir, linear pair (photo) | copied the question into the working at first; prompt fixed | line 5 (code) | slip · `substitution-slip` | ~5 s |
 | AP sum with `nd` instead of `(n−1)d` | n/a (typed) | line 2 (AI; arithmetic is fine) | bug · `ap-sum` | ~5 s |
+| My own rough work, real phone photo, **no question visible** | exact (ignored a crossed-out line) | line 2 (code, using line 1 as the starting point) | missing-question fallback | ~2 s read, **1.8 s** from tap to feedback |
 
 ### Bugs the tests caught (kept here because they show why code checks matter)
 
@@ -140,12 +141,14 @@ A **"Skip, show me the solution"** button is always visible (exam-stressed stude
 3. **`x = 2 or x = 3` was read as variables `o·r`**, so those lines were silently unchecked.
 4. **`10/2 (6 + 40)` was read as 10 ÷ 92.** School convention means (10/2) × 46, so the parser now follows the classroom.
 5. **A Gemini model spent ~7,900 "thinking" tokens on a one-line equation** and truncated its JSON. Thinking is now capped.
+6. **A real photo with no question on it hit a dead end**: the server refused ("please type the question"), Retry resent the same thing, and the spinner waited forever. Now line 1 becomes the starting point, errors stop the spinner and offer "Edit my work", every request has a 50 s server / 65 s browser ceiling, and the student's tap is judged as soon as the code check finishes (~2 s) without waiting for the AI's hints.
 
 ## 7. Where it still fails (honestly)
 
 - **Geometry, constructions and proofs** in words: there's nothing to substitute, so the AI judges alone. It may point at the wrong line.
 - **Word problems**: if the *equation the student set up* is wrong, every later line can be "true" for that wrong equation. The tracer checks against the question's equation, so the break is found only if the student wrote the equation in the question field.
 - **Extraneous roots** (from squaring both sides) are not flagged; only lost roots are.
+- **Two mistakes that cancel out**: each line is compared with the *original*, so after a first break a later line can look "true" again (my own test photo did this: `−1 + 5` written as `−4` undid an earlier error). Buddy reports only the first break and shows no ticks after it; it doesn't yet report every later error.
 - **Messy handwriting**: the student must fix the transcription. Poor photos mean a frustrating confirm step.
 - **Equivalent but unusual forms** (e.g. `0.333` for `1/3` with too few decimals) can be marked wrong; the tolerance is 1% when a student writes decimals.
 - **Pedagogy quality is not verified**: hints and explanations come from a free model. They can be vague or, rarely, give too much away. Only the maths is checked.
