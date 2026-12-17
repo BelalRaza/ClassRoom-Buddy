@@ -104,5 +104,16 @@ console.log("helpers");
   expect("expression equality", sameExpression("(x+1)^2", "x^2 + 2x + 1") && !sameExpression("(x+1)^2", "x^2+1"));
 }
 
+console.log("linear equations in two variables (substitution method)");
+{
+  const q = ["2x + 3y = 13", "x - y = 4"], sol = [{ x: 5, y: 1 }];
+  const run = (lines: string[]) => brk({ task: "solve_equation", question: q, solutions: sol, lines });
+  expect("correct substitution: no break", run(["x = 4 + y", "2(4 + y) + 3y = 13", "8 + 2y + 3y = 13", "5y = 5", "y = 1", "x = 4 + 1 = 5"]).i === null);
+  expect("2(4 + y) → 8 + y: break at that line", run(["x = 4 + y", "2(4 + y) + 3y = 13", "8 + y + 3y = 13", "4y = 5", "y = 5/4"]).i === 2);
+  expect("x − y = 4 → x = 4 − y: break at line 1", run(["x = 4 - y", "2(4 - y) + 3y = 13", "y = 5"]).i === 0);
+  expect("labelled lines are checked, not skipped", run(["From equation 2, x = 4 - y", "Substituting in (1): 2(4 - y) + 3y = 13"]).i === 0);
+  expect("ordered pair (5, 1) is read as x = 5, y = 1", sameSolutions(parseAnswer("(5, 1)", ["x", "y"]) ?? [], sol));
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 if (fail) process.exit(1);

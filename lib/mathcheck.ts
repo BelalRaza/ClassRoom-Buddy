@@ -103,8 +103,35 @@ function symbolsOf(expr: string): string[] {
   return [...out];
 }
 
+/**
+ * Students label their steps: "From (2), x = 4 + y", "Substituting in (1): 2(4 + y) + 3y = 13",
+ * "putting y = 1, we get x = 5". Skipping such a line would hide a mistake in it, so check
+ * the maths at its end: the last chunk (after a comma, colon or semicolon) that holds an
+ * equation once its leading words are dropped.
+ */
+export function mathTail(raw: string): string | null {
+  if (!raw.includes("=")) return null;
+  const segs = raw.split(/[:;,]/);
+  for (let k = segs.length - 1; k >= 0; k--) {
+    let seg = segs[k];
+    // Drop leading words ("we get", "Substituting in"), never single letters (they are variables).
+    for (;;) {
+      const m = /^\s*([A-Za-z]{2,})\b\s*/.exec(seg);
+      if (!m || KNOWN_WORDS.has(m[1].toLowerCase())) break;
+      seg = seg.slice(m[0].length);
+    }
+    seg = seg.replace(/^\s*\((?:\d+|i{1,3}|iv|v)\)\s*/i, ""); // an equation label like "(1)"
+    if (seg.includes("=") && !isWordsLine(seg) && /[0-9a-z]/i.test(seg.split("=")[0])) return seg.trim();
+  }
+  return null;
+}
+
 export function parseLine(raw: string): LineParse {
-  if (!raw.trim() || isWordsLine(raw)) return { type: "text" };
+  if (!raw.trim()) return { type: "text" };
+  if (isWordsLine(raw)) {
+    const tail = mathTail(raw);
+    return tail ? parseLine(tail) : { type: "text" };
+  }
   try {
     const s = normalizeMath(raw);
     if (!s) return { type: "text" };
@@ -500,8 +527,11 @@ export function parseAnswer(input: string, variables: string[]): Solution[] | nu
       const v = variables[0] ?? "x";
       return chunks.map((c) => ({ [v]: evalNum(c.includes("=") ? c.split("=")[1] : c, {}) }));
     }
+    // An ordered pair "(5, 1)" means the variables in order.
+    const pair = /^\(\s*([^()]+?)\s*\)$/.exec(s);
+    const parts = pair && !s.includes("=") ? pair[1].split(/\s*,\s*/) : chunks;
     const sol: Solution = {};
-    chunks.forEach((c, i) => {
+    parts.forEach((c, i) => {
       const [l, r] = c.includes("=") ? c.split("=") : [variables[i], c];
       sol[l.trim()] = evalNum(r, {});
     });

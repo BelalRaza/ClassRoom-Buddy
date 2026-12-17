@@ -6,6 +6,7 @@ import { solve, tutor, lesson } from "../lib/pipeline";
 const cases: Record<string, any> = {
   t1: { question_text: "Solve for x: (x + 3)² = x² + 3x + 18", question_math: ["(x+3)^2 = x^2 + 3x + 18"], task: "solve_equation", lines: ["x² + 9 = x² + 3x + 18", "9 = 3x + 18", "3x = −9", "x = −3"] },
   arjun: { question_text: "Solve by factorisation: x² − 5x + 6 = 0", question_math: ["x^2 - 5x + 6 = 0"], task: "solve_equation", lines: ["x^2 - 2x - 3x + 6 = 0", "x(x - 2) - 3(x - 2) = 0", "(x - 2)(x - 3) = 0", "x = -2, x = -3"] },
+  subst: { question_text: "Solve by substitution: 2x + 3y = 13, x - y = 4", question_math: ["2x + 3y = 13", "x - y = 4"], task: "solve_equation", lines: ["From (2), x = 4 + y", "Substituting in (1): 2(4 + y) + 3y = 13", "8 + y + 3y = 13", "4y = 5", "y = 5/4", "x = 4 + 5/4 = 21/4"] },
   belal: { question_text: "", question_math: ["x^2 - 4x + 5x"], task: "simplify", lines: ["x^2 - 4x + 5x", "x^2 + 5x - x + 5x", "- x + 5x + x (x + 5)", "x(-1 + 5) + x(x + 5)", "x(-4) + x(x + 5)"] },
   kabir: { question_text: "Solve: x + y = 10 and x − y = 2", question_math: ["x + y = 10", "x - y = 2"], task: "solve_equation", lines: ["Adding both equations", "2x = 12", "x = 6", "6 + y = 10", "y = 16"] },
   ap: { question_text: "Find the sum of the first 10 terms of the AP 3, 7, 11, ...", question_math: [], task: "other", lines: ["a = 3, d = 4, n = 10", "S = n/2 (2a + nd)", "= 10/2 (6 + 40)", "= 5 × 46 = 230"] },
