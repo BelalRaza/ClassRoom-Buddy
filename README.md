@@ -81,6 +81,8 @@ The brief asks for one student who gets it quickly and one who stays confused.
 - A separate prompt writes a **lesson script meant to be heard**: an intro, why the wrong line is tempting, 2-3 sentences per step naming the rule, and a recap. Maths is written as words ("x plus three, whole squared") so nothing is read as symbols.
 - **Gemini text-to-speech** (free tier) speaks the whole lesson as **one clip** at 0.9× speed (about 140 words a minute), with a 🐢 button for 0.78×. Asking for it slowly in the prompt didn't work: the model reads the instruction aloud. I checked this by transcribing the audio, and then checked a full lesson: all 141 words were spoken, none skipped.
 - The script is requested one rung early and the audio as soon as the script arrives, so it is usually ready by the time the student reaches the replay.
+- **English or Hinglish voice**, switchable on the replay itself; each language's script and audio are made only when chosen. Hinglish is spoken as natural Hindi speech.
+- **It never goes silent without saying so.** Pressing Play before the voice is ready shows a seconds counter and starts by itself. If the natural voice fails, the device voice takes over. If the device can't speak either (some "finish" speaking instantly without a sound, which first made the board race to the end in silence), the board says "read along" and moves at reading pace.
 
 The last rung matters most to me. A tutor that loops forever, re-explaining the same thing, teaches a student that they are bad at maths. Buddy knows when it's failing and hands over a useful diagnosis instead.
 
