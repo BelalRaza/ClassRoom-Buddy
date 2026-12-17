@@ -23,6 +23,23 @@ type Card =
   | { k: "wrap" };
 
 const RUNG_INDEX: Record<Rung, number> = { hint_where: 0, hint_what: 1, contradiction: 2, example: 3, replay: 4, prereq: 5, teacher: 6 };
+/**
+ * No question visible (rough work, or the question was on another page)? Use the first line of
+ * working as the starting point, so every later line is checked against it.
+ */
+function withStartingPoint(t: Transcription, note: string): Transcription {
+  if (t.question_text.trim() || t.question_math.some((q) => q.trim()) || !t.lines[0]?.trim()) {
+    return { ...t, question_math: t.question_math.length ? t.question_math : [""] };
+  }
+  const first = t.lines[0].replace(/^\s*=\s*/, "");
+  return {
+    ...t,
+    question_math: [first],
+    task: first.includes("=") ? "solve_equation" : t.task === "prove_identity" ? "prove_identity" : "simplify",
+    unclear: note ? [...t.unclear, note] : t.unclear,
+  };
+}
+
 const EMPTY: Transcription = { question_text: "", question_math: [""], task: "solve_equation", variables: ["x"], lines: [""], legibility: "good", unclear: [] };
 
 export default function Home() {
@@ -46,10 +63,19 @@ export default function Home() {
   const [highlight, setHighlight] = useState<number | null>(null);
   const [showChecks, setShowChecks] = useState(false);
   const [hasHistory, setHasHistory] = useState(false);
+  const [stage, setStage] = useState<"solving" | "hints" | null>(null);
+  const [startedAt, setStartedAt] = useState(0);
+  const [, setTick] = useState(0);
+  const waiters = useRef<(() => void)[]>([]);
   const feedEnd = useRef<HTMLDivElement>(null);
   const runId = useRef(0);
 
   const ready = !!(solved && tut);
+  // The tap can be judged as soon as the CODE has found the broken line (~2 s). Hints arrive a few
+  // seconds later. Only when the code couldn't check do we need the AI's opinion first.
+  const canJudge = !!solved && (solved.trace.mode === "other"
+    ? !!tut
+    : solved.trace.breakIndex !== null || solved.trace.breakKind === "none" || !!tut);
   // Where did it break? The code checker wins when it can check. For "other" questions it only
   // audits arithmetic, so a method error the AI spotted EARLIER takes priority (root cause first).
   const codeBreak = solved?.trace.breakIndex ?? null;
@@ -61,7 +87,7 @@ export default function Home() {
   const allCorrect = solved?.trace.breakKind === "none" || (solved?.trace.breakKind === "unknown" && tut?.error_type === "none");
 
   const ladder: Rung[] = useMemo(() => {
-    if (!tut) return [];
+    if (!tut) return ["hint_where", "hint_what"]; // always the first two rungs; content fills in when ready
     return (["hint_where", "hint_what", tut.counterexample ? "contradiction" : null, tut.worked_example.steps.length ? "example" : null, "replay", tut.prerequisite ? "prereq" : null, "teacher"] as (Rung | null)[]).filter(Boolean) as Rung[];
   }, [tut]);
 
@@ -73,24 +99,50 @@ export default function Home() {
   async function analyse(tr: Transcription, l: Lang) {
     const id = ++runId.current;
     setError(null);
+    setStage("solving");
+    setStartedAt(Date.now());
     try {
       const s = await api.solve(tr, l);
       if (id !== runId.current) return;
       setSolved(s);
+      setStage("hints");
       const tu = await api.tutor(tr, s, l);
       if (id !== runId.current) return;
       setTut(tu);
+      setStage(null);
     } catch (e) {
-      if (id === runId.current) setError((e as Error).message);
+      if (id !== runId.current) return;
+      // Never leave the student staring at a spinner: drop anything waiting on this run.
+      setError((e as Error).message);
+      setStage(null);
+      setPendingTap(null);
+      waiters.current = [];
     }
+  }
+
+  /** Back to the confirm screen with the same transcription, e.g. after an error. */
+  function editWork() {
+    runId.current++;
+    setSolved(null); setTut(null); setError(null); setStage(null); setCards([]); setRungPos(0);
+    setPendingTap(null); setFixOpen(false); setHighlight(null); setHints(0);
+    waiters.current = [];
+    setPhase("confirm");
   }
 
   function reset() {
     runId.current++;
     setPhase("start"); setImage(null); setT(EMPTY); setSolved(null); setTut(null); setError(null);
     setCards([]); setRungPos(0); setPendingTap(null); setFixOpen(false); setFixText(""); setTwinInput("");
-    setTwinTries(0); setHints(0); setHighlight(null); setSeenCount(0);
+    setTwinTries(0); setHints(0); setHighlight(null); setSeenCount(0); setStage(null);
+    waiters.current = [];
   }
+
+  // Re-render once a second while waiting, so the elapsed-time message stays honest.
+  useEffect(() => {
+    if (!stage) return;
+    const iv = setInterval(() => setTick((n) => n + 1), 1000);
+    return () => clearInterval(iv);
+  }, [stage]);
 
   async function onFile(f: File | undefined) {
     if (!f) return;
@@ -100,7 +152,7 @@ export default function Home() {
       const img = await downscale(f);
       setImage(img);
       const r = await api.transcribe(img);
-      setT({ ...r.transcription, lines: r.transcription.lines.length ? r.transcription.lines : [""], question_math: r.transcription.question_math.length ? r.transcription.question_math : [""] });
+      setT(withStartingPoint({ ...r.transcription, lines: r.transcription.lines.length ? r.transcription.lines : [""] }, T.noQuestion));
       setPhase("confirm");
     } catch (e) {
       setError((e as Error).message);
@@ -109,8 +161,10 @@ export default function Home() {
   }
 
   function confirm() {
-    const clean: Transcription = { ...t, lines: t.lines.filter((l) => l.trim()), question_math: t.question_math.filter((l) => l.trim()) };
-    if (!clean.lines.length) { setError(T.emptyWork); return; }
+    const lines = t.lines.filter((l) => l.trim());
+    if (!lines.length) { setError(T.emptyWork); return; }
+    const clean = withStartingPoint({ ...t, lines, question_math: t.question_math.filter((l) => l.trim()) }, "");
+    setError(null);
     setT(clean);
     setPhase("locate");
     analyse(clean, lang); // runs while the student is thinking about where they went wrong
@@ -146,23 +200,22 @@ export default function Home() {
   }
 
   useEffect(() => {
-    if (pendingTap !== null && ready) { judgeTap(pendingTap); setPendingTap(null); }
+    if (pendingTap !== null && canJudge) { judgeTap(pendingTap); setPendingTap(null); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingTap, ready]);
+  }, [pendingTap, canJudge]);
 
   function tap(i: number | "none") {
     if (phase !== "locate") return;
-    if (ready) judgeTap(i); else setPendingTap(i);
+    if (canJudge) judgeTap(i); else setPendingTap(i);
   }
 
   function skipToSolution() {
     setPhase("tutor");
     const go = () => push({ k: "solution" }, { k: "twin" });
-    if (ready) go(); else waitThen(go);
+    if (solved) go(); else waitThen(go); // the solution only needs the verified steps
   }
-  const waiters = useRef<(() => void)[]>([]);
   function waitThen(fn: () => void) { waiters.current.push(fn); }
-  useEffect(() => { if (ready) { waiters.current.forEach((f) => f()); waiters.current = []; } }, [ready]);
+  useEffect(() => { if (solved) { waiters.current.forEach((f) => f()); waiters.current = []; } }, [solved]);
 
   function submitFix() {
     if (!solved || breakLine === null) return;
@@ -211,13 +264,17 @@ export default function Home() {
   // ---------------------------------------------------------------- render helpers
   const finishedTwin = cards.some((c) => c.k === "twin-result" && c.ok) || cards.some((c) => c.k === "rung" && c.rung === "teacher");
   const twinShown = cards.some((c) => c.k === "twin");
-  const showLadderActions = phase === "tutor" && ready && !allCorrect && !twinShown && !finishedTwin;
+  const showLadderActions = phase === "tutor" && canJudge && !allCorrect && !twinShown && !finishedTwin;
+
+  const preparing = (i: number) => <div className="card neutral pulse" key={i}>{T.preparing}</div>;
 
   function renderCard(c: Card, i: number) {
-    if (!tut || !solved) return null;
+    if (!solved) return null;
+    // Cards that only need the code's verdict render at once; AI-written ones show "preparing" until ready.
+    if (!tut && (c.k === "twin" || c.k === "twin-result" || c.k === "wrap")) return preparing(i);
     switch (c.k) {
       case "found":
-        return <div className="card good" key={i}><b>🎯 {tut.praise_found}</b></div>;
+        return <div className="card good" key={i}><b>🎯 {tut?.praise_found || T.foundGeneric}</b></div>;
       case "line-fine":
         return <div className="card neutral" key={i}>{T.lineFine(c.line + 1)}</div>;
       case "fix-wrong":
@@ -226,11 +283,11 @@ export default function Home() {
         return (
           <div className="card good" key={i}>
             <b>{T.fixed}</b>
-            <p className="diag"><b>{tut.title}.</b> {tut.diagnosis}</p>
+            {tut && <p className="diag"><b>{tut.title}.</b> {tut.diagnosis}</p>}
           </div>
         );
       case "all-correct":
-        return <div className="card good" key={i}><b>{T.allCorrect}</b><p>{tut.all_correct_message}</p></div>;
+        return <div className="card good" key={i}><b>{T.allCorrect}</b>{tut && <p>{tut.all_correct_message}</p>}</div>;
       case "rung":
         return renderRung(c.rung, i);
       case "solution":
@@ -240,7 +297,7 @@ export default function Home() {
             {breakLine !== null && !allCorrect && (
               <div className="compare">
                 <div><span className="pill bad">{T.youWrote}</span> <s><MathLine raw={t.lines[breakLine]} /></s></div>
-                <p className="diag"><b>{tut.title}.</b> {tut.diagnosis}</p>
+                {tut && <p className="diag"><b>{tut.title}.</b> {tut.diagnosis}</p>}
               </div>
             )}
             <ol className="steps">
@@ -252,14 +309,14 @@ export default function Home() {
           </div>
         );
       case "twin":
-        if (!tut.twin) return null;
+        if (!tut?.twin) return null;
         return (
           <div className="card twin" key={i}>
             <div className="card-tag">{T.twinTitle}</div>
             <p className="twin-q">{tut.twin.question_text}</p>
             {!finishedTwin && !tut.twin.answer && tut.twin.task !== "simplify" && tut.twin.task !== "prove_identity" ? (
               <SelfCheck answer={tut.twin.answer_display} T={T} onResult={(ok) => {
-                setSeenCount(rememberMistake(allCorrect ? "" : tut.misconception_id, tut.title));
+                setSeenCount(rememberMistake(allCorrect ? "" : tut!.misconception_id, tut!.title));
                 push({ k: "twin-result", ok }, ...(ok ? [{ k: "wrap" } as Card] : []));
               }} />
             ) : !finishedTwin && (
@@ -277,7 +334,7 @@ export default function Home() {
           : (
             <div className="card warn" key={i}>
               {T.twinWrong}
-              {tut.twin?.answer_display && twinTries >= 2 && <p>{T.answer}: <b>{tut.twin.answer_display}</b></p>}
+              {tut?.twin?.answer_display && twinTries >= 2 && <p>{T.answer}: <b>{tut.twin.answer_display}</b></p>}
               {!cards.some((x) => x.k === "rung" && x.rung === "replay") && <button onClick={() => push({ k: "rung", rung: "replay" })}>🎬 {T.rung[4]}</button>}
             </div>
           );
@@ -287,8 +344,8 @@ export default function Home() {
           <div className="card wrap" key={i}>
             <div className="card-tag">{T.wrapTitle}</div>
             <p>{T.hintsUsed(hints)}</p>
-            {n > 1 && <p className="memory">🧠 {T.seenBefore(n, tut.title)}</p>}
-            {tut.common_mistakes.length > 0 && (<><p>{T.watchOut}</p><ul>{tut.common_mistakes.map((m, j) => <li key={j}>{m}</li>)}</ul></>)}
+            {n > 1 && <p className="memory">🧠 {T.seenBefore(n, tut!.title)}</p>}
+            {tut!.common_mistakes.length > 0 && (<><p>{T.watchOut}</p><ul>{tut!.common_mistakes.map((m, j) => <li key={j}>{m}</li>)}</ul></>)}
             <button className="primary" onClick={reset}>{T.another}</button>
           </div>
         );
@@ -297,7 +354,8 @@ export default function Home() {
   }
 
   function renderRung(r: Rung, i: number) {
-    if (!tut || !solved) return null;
+    if (!solved) return null;
+    if (!tut) return preparing(i);
     const tag = T.rung[RUNG_INDEX[r]];
     switch (r) {
       case "hint_where":
@@ -352,19 +410,23 @@ export default function Home() {
   }
 
   // ---------------------------------------------------------------- layout
+  const elapsed = startedAt ? Math.round((Date.now() - startedAt) / 1000) : 0;
+  const waiting = stage && !error ? (
+    <p className="pulse">{stage === "solving" ? T.stageSolving : T.stageHints}{elapsed >= 10 ? ` ${T.slow(elapsed)}` : ""}</p>
+  ) : null;
   const working = (
     <div className="work">
       {(t.question_text || t.question_math[0]) && <div className="work-q">{t.question_text || <MathLine raw={t.question_math.join(", ")} />}</div>}
       {t.lines.map((l, i) => {
         const v = solved?.trace.verdicts[i];
         const reveal = phase === "tutor" && (cards.some((c) => c.k === "fixed" || c.k === "solution" || c.k === "found"));
-        const cls = ["work-line", phase === "locate" ? "tappable" : "", highlight === i ? "highlight" : "", reveal && i === breakLine ? "broken" : "", reveal && v?.status === "ok" ? "ok" : ""].join(" ");
+        const cls = ["work-line", phase === "locate" ? "tappable" : "", highlight === i ? "highlight" : "", reveal && i === breakLine ? "broken" : "", reveal && v?.status === "ok" && breakLine !== null && i < breakLine ? "ok" : ""].join(" ");
         return (
           <button key={i} className={cls} onClick={() => tap(i)} disabled={phase !== "locate"}>
             <span className="ln">{i + 1}</span>
             <MathLine raw={l} />
             {reveal && i === breakLine && <span className="mark">✗</span>}
-            {reveal && v?.status === "ok" && <span className="mark okm">✓</span>}
+            {reveal && v?.status === "ok" && breakLine !== null && i < breakLine && <span className="mark okm">✓</span>}
           </button>
         );
       })}
@@ -386,7 +448,10 @@ export default function Home() {
       {error && (
         <div className="error">
           {error.includes("providers") ? T.errorBusy : error}
-          {(phase === "locate" || phase === "tutor") && <button onClick={() => analyse(t, lang)}>{T.retry}</button>}
+          {(phase === "locate" || phase === "tutor") && (<>
+            <button onClick={() => analyse(t, lang)}>{T.retry}</button>
+            <button onClick={editWork}>{T.editWork}</button>
+          </>)}
           <button onClick={() => setError(null)}>✕</button>
         </div>
       )}
@@ -475,7 +540,7 @@ export default function Home() {
                 <button onClick={skipToSolution}>{T.skip}</button>
               </div>
             )}
-            {pendingTap !== null && !ready && <p className="pulse">{T.checking}</p>}
+            {pendingTap !== null && !canJudge && waiting}
             {ready && (
               <details className="checks" open={showChecks} onToggle={(e) => setShowChecks((e.target as HTMLDetailsElement).open)}>
                 <summary>🔍 {T.howChecked}</summary>
@@ -484,7 +549,7 @@ export default function Home() {
             )}
           </div>
           <div className="right">
-            {phase === "tutor" && !ready && <p className="pulse">{T.checking}</p>}
+            {phase === "tutor" && !canJudge && waiting}
             {ready && !verifiedBreak && !allCorrect && phase === "tutor" && <div className="card neutral small">⚠️ {T.aiJudged}</div>}
             {cards.map(renderCard)}
             {fixOpen && breakLine !== null && (

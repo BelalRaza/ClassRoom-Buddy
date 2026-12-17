@@ -110,8 +110,8 @@ async function callOpenAIStyle(p: Provider, req: LLMRequest<unknown>, signal: Ab
 export async function askJson<T>(req: LLMRequest<T>): Promise<LLMResult<T>> {
   const chain = providers();
   if (!chain.length) throw new Error("No API keys configured. Set GEMINI_API_KEY, GROQ_API_KEY or OPENROUTER_API_KEY.");
-  const perAttempt = Number(process.env.LLM_TIMEOUT_MS ?? 25000);
-  const deadline = Date.now() + Number(process.env.LLM_TOTAL_BUDGET_MS ?? 110000);
+  const perAttempt = Number(process.env.LLM_TIMEOUT_MS ?? 20000);
+  const deadline = Date.now() + Number(process.env.LLM_TOTAL_BUDGET_MS ?? 50000);
   const attempts: Attempt[] = [];
   for (const p of chain) {
     const left = deadline - Date.now();

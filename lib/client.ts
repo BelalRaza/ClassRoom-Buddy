@@ -23,7 +23,13 @@ export async function downscale(file: File, max = 1600): Promise<string> {
 }
 
 async function post<T>(path: string, body: unknown): Promise<T> {
-  const res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  // The server gives up after ~50 s; never let a student wait longer than this.
+  let res: Response;
+  try {
+    res = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(65000) });
+  } catch (e) {
+    throw new Error((e as Error).name === "TimeoutError" ? "This is taking too long: the free AI models are busy. Please try again." : "Network problem. Check your connection and try again.");
+  }
   const json = await res.json().catch(() => ({ error: "Server returned an invalid response." }));
   if (!res.ok) throw new Error(json.error ?? `Request failed (${res.status})`);
   return json as T;

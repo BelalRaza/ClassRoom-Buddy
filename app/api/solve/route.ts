@@ -12,7 +12,13 @@ export async function POST(req: Request) {
     task: b.task,
     lines: cleanLines(b.lines),
   };
-  if (!input.question_text && !input.question_math.length) return jsonError("Please type the question.");
+  if (!input.question_text && !input.question_math.length) {
+    if (!input.lines.length) return jsonError("Please type the question or at least one line of working.");
+    // No question visible: treat line 1 as the starting point (same rule as the browser).
+    const first = input.lines[0].replace(/^\s*=\s*/, "");
+    input.question_math = [first];
+    input.task = first.includes("=") ? "solve_equation" : "simplify";
+  }
   try {
     return Response.json(await solve(input, b.lang === "hinglish" ? "hinglish" : "en"));
   } catch (e) {
