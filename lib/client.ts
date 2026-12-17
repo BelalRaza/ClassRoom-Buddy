@@ -99,8 +99,12 @@ export function forgetProfile() {
  * Device voice, used only when the natural voice is unavailable. Spoken one sentence at a time:
  * Chrome silently drops words or stops on long utterances.
  */
-export function speak(text: string, onEnd?: () => void, rate = 0.9) {
-  if (typeof window === "undefined" || !("speechSynthesis" in window)) { onEnd?.(); return; }
+export function speak(text: string, onEnd?: () => void, rate = 0.9, onFail?: () => void) {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) { (onFail ?? onEnd)?.(); return; }
+  // Some devices (and browsers without voices) "finish" an utterance instantly without ever
+  // starting it. Treat that as no voice, so the caller can slow down instead of racing ahead.
+  let started = false;
+  const done = () => (started || !onFail ? onEnd?.() : onFail());
   window.speechSynthesis.cancel();
   const clean = text.replace(/\^2/g, " squared").replace(/\^/g, " to the power ").replace(/\*/g, " times ");
   const sentences = clean.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) ?? [clean];
@@ -108,12 +112,13 @@ export function speak(text: string, onEnd?: () => void, rate = 0.9) {
   const v = voices.find((x) => x.lang === "en-IN") ?? voices.find((x) => x.lang.startsWith("en"));
   let i = 0;
   const next = () => {
-    if (i >= sentences.length) { onEnd?.(); return; }
+    if (i >= sentences.length) { done(); return; }
     const u = new SpeechSynthesisUtterance(sentences[i++]);
     if (v) u.voice = v;
     u.rate = rate;
+    u.onstart = () => { started = true; };
     u.onend = next;
-    u.onerror = () => onEnd?.();
+    u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") done(); };
     window.speechSynthesis.speak(u);
   };
   next();

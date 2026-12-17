@@ -23,14 +23,19 @@ export interface ReplayProps {
   wrongNote?: string;
   steps: { math: string; why: string }[];
   answer: string;
-  lesson: Lesson | null;
+  /** Lesson scripts by language; a missing one is requested through requestLesson. */
+  lessons: Partial<Record<Lang, Lesson>>;
   lang: Lang;
-  labels: { title: string; youWrote: string; answer: string; lessonLoading: string; voiceLoading: string; voiceDevice: string; slower: string; normal: string };
+  requestLesson: (l: Lang) => void;
+  labels: {
+    title: string; youWrote: string; answer: string; lessonLoading: string; voiceLoading: string; voiceDevice: string;
+    slower: string; normal: string; voiceLang: string; voiceWait: (s: number) => string; noVoice: string;
+  };
 }
 
 type Frame = { kind: "q" | "wrong" | "step" | "ans"; i?: number; say: string };
 
-type FrameInput = Pick<ReplayProps, "question" | "wrongLine" | "wrongNote" | "steps" | "answer" | "lesson"> & { title: string; answerLabel: string };
+type FrameInput = Pick<ReplayProps, "question" | "wrongLine" | "wrongNote" | "steps" | "answer"> & { lesson: Lesson | null; title: string; answerLabel: string };
 
 /** Narration per frame: the lesson script when it has arrived, else the short notes we already have. */
 export function buildFrames({ question, wrongLine, wrongNote, steps, answer, lesson, title, answerLabel }: FrameInput): Frame[] {
@@ -46,7 +51,14 @@ export function buildFrames({ question, wrongLine, wrongNote, steps, answer, les
 export const narration = (frames: Frame[]) => frames.map((f) => f.say).filter(Boolean).join("\n\n");
 const RATE = { normal: 0.9, slow: 0.78 }; // raw TTS runs at ~185 words/min; a classroom pace is ~150
 
-export default function Replay({ question, wrongLine, wrongNote, steps, answer, lesson, lang, labels }: ReplayProps) {
+export default function Replay({ question, wrongLine, wrongNote, steps, answer, lessons, lang: uiLang, requestLesson, labels }: ReplayProps) {
+  // The voice language follows the page language until the student picks one here.
+  const [lang, setLang] = useState<Lang>(uiLang);
+  useEffect(() => setLang(uiLang), [uiLang]);
+  const lesson = lessons[lang] ?? null;
+  // Never sit on "writing the lesson" forever: ask for this language's script whenever it's missing.
+  useEffect(() => { if (!lesson) requestLesson(lang); });
+
   const frames = useMemo(
     () => buildFrames({ question, wrongLine, wrongNote, steps, answer, lesson, title: labels.title, answerLabel: labels.answer }),
     [lesson, question, wrongLine, wrongNote, steps, answer, labels.title, labels.answer],
@@ -68,6 +80,9 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
   const [clip, setClip] = useState<{ url: string } | null | "loading" | "failed">(null);
   const audio = useRef<HTMLAudioElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [waitFrom, setWaitFrom] = useState(0);
+  const [mute, setMute] = useState(false); // the device voice turned out not to work
+  const [, tick] = useState(0);
 
   // Fetch the narration as soon as the script exists; the student is usually still on the previous card.
   useEffect(() => {
@@ -79,7 +94,15 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
   }, [lesson, script, lang]);
 
   const useClip = voice && clip && typeof clip === "object";
-  const deviceVoice = voice && clip === "failed";
+  const deviceVoice = voice && clip === "failed" && !mute;
+  // Play was pressed but the script or voice isn't ready: show a counter, start by itself when ready.
+  const waiting = playing && (!lesson || (voice && (clip === "loading" || clip === null)));
+  useEffect(() => {
+    if (!waiting) return;
+    setWaitFrom(Date.now());
+    const iv = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(iv);
+  }, [waiting]);
 
   function stopAll() {
     stopSpeaking();
@@ -115,20 +138,22 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
 
   // Mode 2: device voice or no voice. Frames advance after speaking, or after reading time.
   useEffect(() => {
-    if (!playing || useClip || (voice && clip === "loading")) return;
+    if (!playing || useClip || waiting) return;
     let cancelled = false;
     const say = frames[pos].say;
-    const next = () => {
+    const started = Date.now();
+    const readTime = Math.max(2500, say.split(/\s+/).length * 330); // ~180 words/min reading pace
+    const next = (spoken: boolean) => {
       if (cancelled) return;
       timer.current = setTimeout(() => {
         setPos((p) => {
           if (p + 1 >= frames.length) { setPlaying(false); return p; }
           return p + 1;
         });
-      }, deviceVoice ? 500 : Math.max(2500, say.split(/\s+/).length * 330));
+      }, spoken ? 500 : Math.max(0, readTime - (Date.now() - started)));
     };
-    if (deviceVoice && say) speak(say, next, slow ? 0.8 : 0.92);
-    else next();
+    if (deviceVoice && say) speak(say, () => next(true), slow ? 0.8 : 0.92, () => { setMute(true); next(false); });
+    else next(false);
     return () => { cancelled = true; stopSpeaking(); if (timer.current) clearTimeout(timer.current); };
   }, [pos, playing, useClip, deviceVoice, voice, clip, slow, frames]);
 
@@ -147,11 +172,29 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
     if (playing) { setPlaying(false); stopAll(); return; }
     if (pos >= frames.length - 1) go(0);
     setPlaying(true);
+    // Start the sound inside the click itself: browsers may block audio started later by code.
+    if (useClip) {
+      const a = audio.current ?? (audio.current = new Audio());
+      if (a.src !== clip.url) a.src = clip.url;
+      a.playbackRate = slow ? RATE.slow : RATE.normal;
+      a.play().catch(() => setClip("failed"));
+    }
+  }
+  function pickLang(l: Lang) {
+    if (l === lang) return;
+    stopAll();
+    if (audio.current) { audio.current.removeAttribute("src"); audio.current.load(); }
+    setPlaying(false);
+    setPos(0);
+    setClip(null);
+    setLang(l);
   }
 
   const visibleSteps = frames.slice(0, pos + 1).filter((f) => f.kind === "step").length;
   const current = frames[pos];
-  const status = !voice ? "" : clip === "loading" ? labels.voiceLoading : clip === "failed" ? labels.voiceDevice : "";
+  const status = waiting
+    ? labels.voiceWait(Math.max(0, Math.round((Date.now() - waitFrom) / 1000)))
+    : !voice ? "" : clip === "loading" ? labels.voiceLoading : clip === "failed" ? (mute ? labels.noVoice : labels.voiceDevice) : "";
 
   return (
     <div className="board">
@@ -171,9 +214,16 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
       </ol>
       {current.kind === "ans" && <div className="board-answer"><MathLine raw={answer} /></div>}
       <div className="board-caption">{!lesson ? <span className="pulse">{labels.lessonLoading}</span> : current.say}</div>
-      {status && <div className="board-status">{clip === "loading" ? <span className="pulse">{status}</span> : status}</div>}
+      {status && <div className="board-status">{clip === "loading" || waiting ? <span className="pulse">{status}</span> : status}</div>}
       <div className="board-controls">
-        <button disabled={!lesson || (voice && clip === "loading")} onClick={togglePlay}>
+        <span className="board-lang">
+          {labels.voiceLang}
+          <button className={lang === "en" ? "on" : ""} onClick={() => pickLang("en")}>English</button>
+          <button className={lang === "hinglish" ? "on" : ""} onClick={() => pickLang("hinglish")}>Hinglish</button>
+        </span>
+      </div>
+      <div className="board-controls">
+        <button onClick={togglePlay}>
           {playing ? "⏸ Pause" : pos >= frames.length - 1 && pos > 0 ? "↻ Replay" : "▶ Play"}
         </button>
         <button onClick={() => go(Math.max(0, pos - 1))} disabled={pos === 0}>◀</button>

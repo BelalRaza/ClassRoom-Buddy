@@ -3,7 +3,7 @@
  * with its own fallback chain: TTS endpoints get overloaded (503) just like text models.
  * If every model fails, the browser falls back to the device's built-in voice.
  */
-const DEFAULT_TTS = "gemini-3.8-flash-lite-tts,gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview";
+const DEFAULT_TTS = "gemini-3.8-flash-lite-tts,gemini-3.8-flash-tts,gemini-3.1-flash-tts-preview,gemini-2.5-flash-preview-tts,gemini-2.5-pro-preview-tts";
 
 /** Free-tier TTS quotas are small and per day; once a model says 429, skip it for a while. */
 const exhausted = new Map<string, number>();

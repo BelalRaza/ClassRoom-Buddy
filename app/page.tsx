@@ -54,8 +54,9 @@ export default function Home() {
   const [cards, setCards] = useState<Card[]>([]);
   const [rungPos, setRungPos] = useState(0);
   // Narration script for the chalkboard replay; fetched one rung early so it's ready on arrival.
-  const [lessonData, setLessonData] = useState<Lesson | null>(null);
-  const lessonRun = useRef(-1);
+  // One script per language, fetched on demand (the replay has its own English/Hinglish switch).
+  const [lessons, setLessons] = useState<Partial<Record<Lang, Lesson>>>({});
+  const lessonAsked = useRef(new Set<string>());
   const [pendingTap, setPendingTap] = useState<number | "none" | null>(null);
   const [fixOpen, setFixOpen] = useState(false);
   const [fixText, setFixText] = useState("");
@@ -126,7 +127,7 @@ export default function Home() {
   /** Back to the confirm screen with the same transcription, e.g. after an error. */
   function editWork() {
     runId.current++;
-    setSolved(null); setTut(null); setError(null); setStage(null); setCards([]); setRungPos(0); setLessonData(null);
+    setSolved(null); setTut(null); setError(null); setStage(null); setCards([]); setRungPos(0); setLessons({});
     setPendingTap(null); setFixOpen(false); setHighlight(null); setHints(0);
     waiters.current = [];
     setPhase("confirm");
@@ -134,7 +135,7 @@ export default function Home() {
 
   function reset() {
     runId.current++;
-    setPhase("start"); setImage(null); setT(EMPTY); setSolved(null); setTut(null); setError(null); setLessonData(null);
+    setPhase("start"); setImage(null); setT(EMPTY); setSolved(null); setTut(null); setError(null); setLessons({});
     setCards([]); setRungPos(0); setPendingTap(null); setFixOpen(false); setFixText(""); setTwinInput("");
     setTwinTries(0); setHints(0); setHighlight(null); setSeenCount(0); setStage(null);
     waiters.current = [];
@@ -177,7 +178,7 @@ export default function Home() {
     setLang(l);
     if (phase === "locate" || phase === "tutor") {
       setTut(null);
-      setLessonData(null);
+      setLessons({});
       analyse(t, l); // re-fetch explanations in the new language; cards re-render from fresh text
     }
   }
@@ -185,24 +186,27 @@ export default function Home() {
   // ---------------------------------------------------------------- student actions
   const push = (...c: Card[]) => setCards((cs) => [...cs, ...c]);
 
-  function ensureLesson() {
-    if (!solved || !tut || lessonRun.current === runId.current) return;
-    const id = (lessonRun.current = runId.current);
+  /** Ask for the lesson script in `l` once per run. Safe to call repeatedly (the replay calls it too). */
+  function ensureLesson(l: Lang = lang) {
+    const key = `${runId.current}:${l}`;
+    if (!solved || !tut || lessonAsked.current.has(key)) return;
+    lessonAsked.current.add(key);
+    const id = runId.current;
     const fallback: Lesson = { intro: "", wrong: "", steps: [], recap: "", llm: { provider: "none", model: "", attempts: [] } };
-    api.lesson(t, solved, breakLine, tut.diagnosis, lang)
-      .then((l) => {
+    api.lesson(t, solved, breakLine, tut.diagnosis, l)
+      .then((ls) => {
         if (id !== runId.current) return;
-        setLessonData(l);
+        setLessons((m) => ({ ...m, [l]: ls }));
         // Start the voice now: it takes ~15-25 s and the student is still on an earlier card.
         // Same string the player builds, so the player reuses this request.
         fetchVoice(narration(buildFrames({
           question: t.question_text || t.question_math.join(", "),
           wrongLine: breakLine !== null ? t.lines[breakLine] : undefined,
-          wrongNote: tut.diagnosis, steps: solved.steps, answer: solved.final_answer, lesson: l,
+          wrongNote: tut.diagnosis, steps: solved.steps, answer: solved.final_answer, lesson: ls,
           title: T.replayTitle, answerLabel: T.answer,
-        })), lang);
+        })), l);
       })
-      .catch(() => { if (id === runId.current) setLessonData(fallback); }); // replay still works with the short notes
+      .catch(() => { if (id === runId.current) setLessons((m) => ({ ...m, [l]: fallback })); }); // replay still works with the short notes
   }
 
   function nextRung() {
@@ -419,9 +423,10 @@ export default function Home() {
               wrongNote={tut.diagnosis}
               steps={solved.steps}
               answer={solved.final_answer}
-              lesson={lessonData}
+              lessons={lessons}
               lang={lang}
-              labels={{ title: T.replayTitle, youWrote: T.youWrote, answer: T.answer, lessonLoading: T.lessonLoading, voiceLoading: T.voiceLoading, voiceDevice: T.voiceDevice, slower: T.slower, normal: T.normal }}
+              requestLesson={ensureLesson}
+              labels={{ title: T.replayTitle, youWrote: T.youWrote, answer: T.answer, lessonLoading: T.lessonLoading, voiceLoading: T.voiceLoading, voiceDevice: T.voiceDevice, slower: T.slower, normal: T.normal, voiceLang: T.voiceLang, voiceWait: T.voiceWait, noVoice: T.noVoice }}
             />
           </div>
         );
