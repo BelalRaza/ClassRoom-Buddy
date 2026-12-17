@@ -6,13 +6,14 @@ const hits = new Map<string, number[]>();
 const WINDOW_MS = 10 * 60 * 1000;
 const MAX_PER_WINDOW = Number(process.env.RATE_LIMIT_PER_10MIN ?? 40);
 
-export function rateLimited(req: Request): boolean {
+export function rateLimited(req: Request, bucket = "ai", max = MAX_PER_WINDOW): boolean {
   const ip = req.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
+  const key = `${bucket}:${ip}`;
   const now = Date.now();
-  const recent = (hits.get(ip) ?? []).filter((t) => now - t < WINDOW_MS);
+  const recent = (hits.get(key) ?? []).filter((t) => now - t < WINDOW_MS);
   recent.push(now);
-  hits.set(ip, recent);
-  return recent.length > MAX_PER_WINDOW;
+  hits.set(key, recent);
+  return recent.length > max;
 }
 
 export function jsonError(message: string, status = 400, extra: Record<string, unknown> = {}) {

@@ -1,5 +1,5 @@
 "use client";
-import type { Lang, SolveResult, Transcription, TutorResult } from "./types";
+import type { Lang, Lesson, SolveResult, Transcription, TutorResult } from "./types";
 
 /** Phone photos are 3-12 MB; shrink to ~1600px JPEG before upload (keeps us under serverless body limits). */
 export async function downscale(file: File, max = 1600): Promise<string> {
@@ -39,7 +39,26 @@ export const api = {
   transcribe: (image: string) => post<{ transcription: Transcription; llm: SolveResult["llm"] }>("/api/transcribe", { image }),
   solve: (t: Transcription, lang: Lang) => post<SolveResult>("/api/solve", { ...t, lang }),
   tutor: (t: Transcription, solved: SolveResult, lang: Lang) => post<TutorResult>("/api/tutor", { ...t, solved, lang }),
+  lesson: (t: Transcription, solved: SolveResult, wrongLine: number | null, diagnosis: string, lang: Lang) =>
+    post<Lesson>("/api/lesson", { ...t, solved, wrongLine, diagnosis, lang }),
 };
+
+// ---------------------------------------------------------------- natural voice (Gemini TTS via our server)
+const voiceCache = new Map<string, Promise<{ url: string; model: string } | null>>();
+
+/** Fetch a spoken clip once; repeated calls share the same promise. Resolves null if no voice is available. */
+export function fetchVoice(text: string, lang: Lang): Promise<{ url: string; model: string } | null> {
+  const key = `${lang}:${text}`;
+  let p = voiceCache.get(key);
+  if (!p) {
+    p = fetch("/api/speak", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, lang }), signal: AbortSignal.timeout(60000) })
+      .then(async (r) => (r.ok ? { url: URL.createObjectURL(await r.blob()), model: r.headers.get("x-voice-model") ?? "gemini-tts" } : null))
+      .catch(() => null);
+    voiceCache.set(key, p);
+    p.then((v) => { if (!v) voiceCache.delete(key); }); // allow a retry later
+  }
+  return p;
+}
 
 // ---------------------------------------------------------------- learner memory (this device only)
 export interface Profile {
@@ -76,17 +95,28 @@ export function forgetProfile() {
 }
 
 // ---------------------------------------------------------------- voice
-export function speak(text: string, onEnd?: () => void) {
+/**
+ * Device voice, used only when the natural voice is unavailable. Spoken one sentence at a time:
+ * Chrome silently drops words or stops on long utterances.
+ */
+export function speak(text: string, onEnd?: () => void, rate = 0.9) {
   if (typeof window === "undefined" || !("speechSynthesis" in window)) { onEnd?.(); return; }
   window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text.replace(/\^2/g, " squared").replace(/\^/g, " to the power ").replace(/\*/g, " times "));
+  const clean = text.replace(/\^2/g, " squared").replace(/\^/g, " to the power ").replace(/\*/g, " times ");
+  const sentences = clean.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) ?? [clean];
   const voices = window.speechSynthesis.getVoices();
-  const v = voices.find((x) => x.lang === "en-IN") ?? voices.find((x) => x.lang.startsWith("hi")) ?? voices.find((x) => x.lang.startsWith("en"));
-  if (v) u.voice = v;
-  u.rate = 0.95;
-  u.onend = () => onEnd?.();
-  u.onerror = () => onEnd?.();
-  window.speechSynthesis.speak(u);
+  const v = voices.find((x) => x.lang === "en-IN") ?? voices.find((x) => x.lang.startsWith("en"));
+  let i = 0;
+  const next = () => {
+    if (i >= sentences.length) { onEnd?.(); return; }
+    const u = new SpeechSynthesisUtterance(sentences[i++]);
+    if (v) u.voice = v;
+    u.rate = rate;
+    u.onend = next;
+    u.onerror = () => onEnd?.();
+    window.speechSynthesis.speak(u);
+  };
+  next();
 }
 
 export function stopSpeaking() {

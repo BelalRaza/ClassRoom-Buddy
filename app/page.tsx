@@ -1,12 +1,12 @@
 "use client";
 import { useEffect, useMemo, useRef, useState } from "react";
 import MathLine from "@/components/MathLine";
-import Replay from "@/components/Replay";
-import { api, downscale, rememberMistake, loadProfile, forgetProfile } from "@/lib/client";
+import Replay, { buildFrames, narration } from "@/components/Replay";
+import { api, downscale, rememberMistake, loadProfile, forgetProfile, fetchVoice } from "@/lib/client";
 import { checkFixedLine, trace, parseAnswer, sameSolutions, sameExpression, evalExpr, type Task } from "@/lib/mathcheck";
 import { SAMPLES } from "@/lib/samples";
 import { uiText } from "@/lib/ui-text";
-import type { Lang, SolveResult, Transcription, TutorResult } from "@/lib/types";
+import type { Lang, Lesson, SolveResult, Transcription, TutorResult } from "@/lib/types";
 
 type Phase = "start" | "reading" | "confirm" | "locate" | "tutor";
 type Rung = "hint_where" | "hint_what" | "contradiction" | "example" | "replay" | "prereq" | "teacher";
@@ -53,6 +53,9 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
   const [cards, setCards] = useState<Card[]>([]);
   const [rungPos, setRungPos] = useState(0);
+  // Narration script for the chalkboard replay; fetched one rung early so it's ready on arrival.
+  const [lessonData, setLessonData] = useState<Lesson | null>(null);
+  const lessonRun = useRef(-1);
   const [pendingTap, setPendingTap] = useState<number | "none" | null>(null);
   const [fixOpen, setFixOpen] = useState(false);
   const [fixText, setFixText] = useState("");
@@ -123,7 +126,7 @@ export default function Home() {
   /** Back to the confirm screen with the same transcription, e.g. after an error. */
   function editWork() {
     runId.current++;
-    setSolved(null); setTut(null); setError(null); setStage(null); setCards([]); setRungPos(0);
+    setSolved(null); setTut(null); setError(null); setStage(null); setCards([]); setRungPos(0); setLessonData(null);
     setPendingTap(null); setFixOpen(false); setHighlight(null); setHints(0);
     waiters.current = [];
     setPhase("confirm");
@@ -131,7 +134,7 @@ export default function Home() {
 
   function reset() {
     runId.current++;
-    setPhase("start"); setImage(null); setT(EMPTY); setSolved(null); setTut(null); setError(null);
+    setPhase("start"); setImage(null); setT(EMPTY); setSolved(null); setTut(null); setError(null); setLessonData(null);
     setCards([]); setRungPos(0); setPendingTap(null); setFixOpen(false); setFixText(""); setTwinInput("");
     setTwinTries(0); setHints(0); setHighlight(null); setSeenCount(0); setStage(null);
     waiters.current = [];
@@ -174,6 +177,7 @@ export default function Home() {
     setLang(l);
     if (phase === "locate" || phase === "tutor") {
       setTut(null);
+      setLessonData(null);
       analyse(t, l); // re-fetch explanations in the new language; cards re-render from fresh text
     }
   }
@@ -181,9 +185,30 @@ export default function Home() {
   // ---------------------------------------------------------------- student actions
   const push = (...c: Card[]) => setCards((cs) => [...cs, ...c]);
 
+  function ensureLesson() {
+    if (!solved || !tut || lessonRun.current === runId.current) return;
+    const id = (lessonRun.current = runId.current);
+    const fallback: Lesson = { intro: "", wrong: "", steps: [], recap: "", llm: { provider: "none", model: "", attempts: [] } };
+    api.lesson(t, solved, breakLine, tut.diagnosis, lang)
+      .then((l) => {
+        if (id !== runId.current) return;
+        setLessonData(l);
+        // Start the voice now: it takes ~15-25 s and the student is still on an earlier card.
+        // Same string the player builds, so the player reuses this request.
+        fetchVoice(narration(buildFrames({
+          question: t.question_text || t.question_math.join(", "),
+          wrongLine: breakLine !== null ? t.lines[breakLine] : undefined,
+          wrongNote: tut.diagnosis, steps: solved.steps, answer: solved.final_answer, lesson: l,
+          title: T.replayTitle, answerLabel: T.answer,
+        })), lang);
+      })
+      .catch(() => { if (id === runId.current) setLessonData(fallback); }); // replay still works with the short notes
+  }
+
   function nextRung() {
     const r = ladder[Math.min(rungPos, ladder.length - 1)];
     if (!r) return;
+    if (r === "contradiction" || r === "example" || r === "replay") ensureLesson();
     setRungPos((p) => p + 1);
     setHints((h) => h + 1);
     if (r === "hint_where" || r === "hint_what") setHighlight(breakLine);
@@ -382,11 +407,7 @@ export default function Home() {
       }
       case "example":
         return (
-          <div className="card hint" key={i}>
-            <div className="card-tag">🔁 {tag}</div>
-            <p className="twin-q">{tut.worked_example.question}</p>
-            <ol className="steps">{tut.worked_example.steps.map((s, j) => <li key={j} style={{ animationDelay: `${j * 0.6}s` }} className="reveal"><MathLine raw={s.math} /><span className="why">{s.say}</span></li>)}</ol>
-          </div>
+          <Example key={i} tag={tag} ex={tut.worked_example} T={T} />
         );
       case "replay":
         return (
@@ -398,7 +419,9 @@ export default function Home() {
               wrongNote={tut.diagnosis}
               steps={solved.steps}
               answer={solved.final_answer}
-              labels={{ title: T.replayTitle, youWrote: T.youWrote, answer: T.answer }}
+              lesson={lessonData}
+              lang={lang}
+              labels={{ title: T.replayTitle, youWrote: T.youWrote, answer: T.answer, lessonLoading: T.lessonLoading, voiceLoading: T.voiceLoading, voiceDevice: T.voiceDevice, slower: T.slower, normal: T.normal }}
             />
           </div>
         );
@@ -603,6 +626,63 @@ function Prereq({ tag, p, T }: { tag: string; p: NonNullable<TutorResult["prereq
       {shown && <p>{p.explain}</p>}
     </div>
   );
+}
+
+/**
+ * "Same idea, different numbers": the student tries it first (a worked example you only watch
+ * is easy to nod along to). The answer is checked by code when it can be; the steps were
+ * already traced by the checker on the server, so what is revealed is known to be correct.
+ */
+function Example({ tag, ex, T }: { tag: string; ex: TutorResult["worked_example"]; T: ReturnType<typeof uiText> }) {
+  const [input, setInput] = useState("");
+  const [res, setRes] = useState<boolean | null>(null);
+  const [shown, setShown] = useState(false);
+  const checkable = !!ex.solutions || (ex.verified && (ex.task === "simplify" || ex.task === "prove_identity") && !!ex.final);
+  function check() {
+    let ok = false;
+    if (ex.solutions) {
+      const a = parseAnswer(input, ex.variables);
+      ok = !!a && sameSolutions(a, ex.solutions);
+    } else {
+      // Must equal the simplified form and actually be simpler than the question as written.
+      ok = sameExpression(input, ex.final) && input.replace(/\s/g, "").length <= ex.final.replace(/\s/g, "").length + 2;
+    }
+    setRes(ok);
+    setShown(true);
+  }
+  return (
+    <div className="card hint">
+      <div className="card-tag">🔁 {tag}</div>
+      <p className="twin-q"><MathLineOrText text={ex.question} /></p>
+      {!shown && checkable && (
+        <>
+          <p className="muted">{T.exTry}</p>
+          <div className="row">
+            <input value={input} onChange={(e) => setInput(e.target.value)} onKeyDown={(e) => e.key === "Enter" && input.trim() && check()} placeholder={ex.solutions ? `${ex.variables[0]} = …` : "…"} />
+            <button className="primary" disabled={!input.trim()} onClick={check}>{T.check}</button>
+          </div>
+          <button className="linkish" onClick={() => setShown(true)}>{T.exShow}</button>
+        </>
+      )}
+      {!shown && !checkable && <button onClick={() => setShown(true)}>{T.exPaper}</button>}
+      {res === true && <p className="good-text">{T.exRight}</p>}
+      {res === false && <p className="bad-text">{T.exWrong}</p>}
+      {shown && (
+        <ol className="steps">
+          {ex.steps.map((s, j) => (
+            <li key={j} style={{ animationDelay: `${j * 0.6}s` }} className="reveal"><MathLine raw={s.math} /><span className="why">{s.say}</span></li>
+          ))}
+        </ol>
+      )}
+    </div>
+  );
+}
+
+/** Questions arrive as prose ("Simplify: 3y^2 - 2y + 6y"); render the maths part after a colon with KaTeX. */
+function MathLineOrText({ text }: { text: string }) {
+  const m = /^(.*?:\s*)([^:]*[=^+\-*/][^:]*)$/.exec(text);
+  if (!m || /[a-z]{4,}/i.test(m[2].replace(/sin|cos|tan|sqrt|theta/g, ""))) return <>{text}</>;
+  return <>{m[1]}<MathLine raw={m[2].trim()} /></>;
 }
 
 /** For practice questions the code can't verify: show the answer, the student marks themselves honestly. */
