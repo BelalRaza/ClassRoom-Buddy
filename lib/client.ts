@@ -2,7 +2,19 @@
 import type { Lang, Lesson, SolveResult, Transcription, TutorResult } from "./types";
 
 /** Phone photos are 3-12 MB; shrink to ~1600px JPEG before upload (keeps us under serverless body limits). */
-export async function downscale(file: File, max = 1600): Promise<string> {
+/**
+ * Shrink several pages so the whole request stays under the host's body limit (~4.5 MB on Vercel).
+ * Steps quality and size down until they fit; handwriting stays readable at 1200 px.
+ */
+export async function downscaleAll(files: File[], budget = 3_800_000): Promise<string[]> {
+  for (const [max, q] of [[1600, 0.85], [1400, 0.75], [1200, 0.65]] as const) {
+    const out = await Promise.all(files.map((f) => downscale(f, max, q)));
+    if (out.reduce((n, s) => n + s.length, 0) <= budget) return out;
+  }
+  throw new Error("These photos are too large together. Try fewer pages at once, then add the rest.");
+}
+
+export async function downscale(file: File, max = 1600, quality = 0.85): Promise<string> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((res, rej) => {
@@ -16,7 +28,7 @@ export async function downscale(file: File, max = 1600): Promise<string> {
     c.width = Math.round(img.width * scale);
     c.height = Math.round(img.height * scale);
     c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
-    return c.toDataURL("image/jpeg", 0.85);
+    return c.toDataURL("image/jpeg", quality);
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -36,7 +48,8 @@ async function post<T>(path: string, body: unknown): Promise<T> {
 }
 
 export const api = {
-  transcribe: (image: string) => post<{ transcription: Transcription; llm: SolveResult["llm"] }>("/api/transcribe", { image }),
+  transcribe: (images: string[], continuation = false) =>
+    post<{ transcription: Transcription; llm: SolveResult["llm"] }>("/api/transcribe", { images, continuation }),
   solve: (t: Transcription, lang: Lang) => post<SolveResult>("/api/solve", { ...t, lang }),
   tutor: (t: Transcription, solved: SolveResult, lang: Lang) => post<TutorResult>("/api/tutor", { ...t, solved, lang }),
   lesson: (t: Transcription, solved: SolveResult, wrongLine: number | null, diagnosis: string, lang: Lang) =>

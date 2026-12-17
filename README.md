@@ -140,6 +140,7 @@ A **"Skip, show me the solution"** button is always visible (exam-stressed stude
 | Kabir, linear pair (photo) | copied the question into the working at first; prompt fixed | line 5 (code) | slip · `substitution-slip` | ~5 s |
 | AP sum with `nd` instead of `(n−1)d` | n/a (typed) | line 2 (AI; arithmetic is fine) | bug · `ap-sum` | ~5 s |
 | My own rough work, real phone photo, **no question visible** | exact (ignored a crossed-out line) | line 2 (code, using line 1 as the starting point) | missing-question fallback | ~2 s read, **1.8 s** from tap to feedback |
+| Substitution method, **two pages**: `2(4 + y)` written as `8 + y` | exact over both pages (7 lines, mistake kept, page number ignored) | line 3 (code; labelled lines like "Put in (1): …" are checked, not skipped) | `partial-distribution`; practice question is another 2-variable system, answer checked by code | 2.8 s to read both pages, 2.8 s tap to feedback |
 
 ### Bugs the tests caught (kept here because they show why code checks matter)
 
@@ -155,6 +156,7 @@ A **"Skip, show me the solution"** button is always visible (exam-stressed stude
 - **Geometry, constructions and proofs** in words: there's nothing to substitute, so the AI judges alone. It may point at the wrong line.
 - **Word problems**: if the *equation the student set up* is wrong, every later line can be "true" for that wrong equation. The tracer checks against the question's equation, so the break is found only if the student wrote the equation in the question field.
 - **Extraneous roots** (from squaring both sides) are not flagged; only lost roots are.
+- **Several pages**: up to 4 photos at once (read together, in order) plus "Add another page" for one-at-a-time camera shots. Pages added later are read on their own, so a line split across two photos may come out as two lines; the student fixes that on the confirm screen.
 - **Two mistakes that cancel out**: each line is compared with the *original*, so after a first break a later line can look "true" again (my own test photo did this: `−1 + 5` written as `−4` undid an earlier error). Buddy reports only the first break and shows no ticks after it; it doesn't yet report every later error.
 - **Messy handwriting**: the student must fix the transcription. Poor photos mean a frustrating confirm step.
 - **Equivalent but unusual forms** (e.g. `0.333` for `1/3` with too few decimals) can be marked wrong; the tolerance is 1% when a student writes decimals.

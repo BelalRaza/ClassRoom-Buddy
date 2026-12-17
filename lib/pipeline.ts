@@ -15,12 +15,14 @@ const asTask = (t: unknown): Task => (TASKS.includes(t as Task) ? (t as Task) : 
 const asStrings = (x: unknown): string[] => (Array.isArray(x) ? x.map(String).filter((s) => s.trim()) : []);
 
 // ---------------------------------------------------------------- transcribe
-export async function transcribe(image: { mime: string; base64: string }) {
+export async function transcribe(images: { mime: string; base64: string }[], continuation = false) {
+  const pages = images.length > 1 ? ` There are ${images.length} photos: pages of ONE answer, in order (page 1 first). Read them as one continuous list of lines; if two photos overlap, write the repeated lines only once.` : "";
+  const cont = continuation ? " This photo CONTINUES working from an earlier page: the question is probably not on it, so leave question fields empty unless a question is clearly written, and transcribe only the lines on this photo." : "";
   const r = await askJson<any>({
     label: "transcribe",
     system: TRANSCRIBE_SYSTEM,
-    user: "Transcribe this student's question and working. Remember: copy mistakes exactly, never fix them.",
-    image,
+    user: `Transcribe this student's question and working. Remember: copy mistakes exactly, never fix them.${pages}${cont}`,
+    images,
     validate: (d) => (Array.isArray(d?.lines) ? null : "missing lines"),
   });
   const d = r.data;

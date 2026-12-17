@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import MathLine from "@/components/MathLine";
 import Replay, { buildFrames, narration } from "@/components/Replay";
-import { api, downscale, rememberMistake, loadProfile, forgetProfile, fetchVoice } from "@/lib/client";
+import { api, downscaleAll, rememberMistake, loadProfile, forgetProfile, fetchVoice } from "@/lib/client";
 import { checkFixedLine, trace, parseAnswer, sameSolutions, sameExpression, evalExpr, type Task } from "@/lib/mathcheck";
 import { SAMPLES } from "@/lib/samples";
 import { uiText } from "@/lib/ui-text";
@@ -46,7 +46,8 @@ export default function Home() {
   const [lang, setLang] = useState<Lang>("en");
   const T = uiText(lang);
   const [phase, setPhase] = useState<Phase>("start");
-  const [image, setImage] = useState<string | null>(null);
+  const [images, setImages] = useState<string[]>([]); // pages, in order
+  const [addingPage, setAddingPage] = useState(false);
   const [t, setT] = useState<Transcription>(EMPTY);
   const [solved, setSolved] = useState<SolveResult | null>(null);
   const [tut, setTut] = useState<TutorResult | null>(null);
@@ -139,7 +140,7 @@ export default function Home() {
 
   function reset() {
     runId.current++;
-    setPhase("start"); setImage(null); setT(EMPTY); setSolved(null); setTut(null); setError(null); setLessons({});
+    setPhase("start"); setImages([]); setT(EMPTY); setSolved(null); setTut(null); setError(null); setLessons({});
     setCards([]); setRungPos(0); setPendingTap(null); setFixOpen(false); setFixText(""); setTwinInput("");
     setTwinTries(0); setHints(0); setHighlight(null); setSeenCount(0); setStage(null);
     waiters.current = [];
@@ -152,19 +153,47 @@ export default function Home() {
     return () => clearInterval(iv);
   }, [stage]);
 
-  async function onFile(f: File | undefined) {
-    if (!f) return;
+  async function onFiles(list: FileList | null) {
+    const files = [...(list ?? [])];
+    if (!files.length) return;
     reset();
+    if (files.length > 4) { setError(T.tooMany); return; }
     setPhase("reading");
     try {
-      const img = await downscale(f);
-      setImage(img);
-      const r = await api.transcribe(img);
+      const imgs = await downscaleAll(files);
+      setImages(imgs);
+      const r = await api.transcribe(imgs);
       setT(withStartingPoint({ ...r.transcription, lines: r.transcription.lines.length ? r.transcription.lines : [""] }, T.noQuestion));
       setPhase("confirm");
     } catch (e) {
       setError((e as Error).message);
       setPhase("start");
+    }
+  }
+
+  /** Another page, read on its own and appended, so corrections already made on this screen are kept. */
+  async function addPage(list: FileList | null) {
+    const files = [...(list ?? [])];
+    if (!files.length) return;
+    if (images.length + files.length > 6) { setError(T.tooMany); return; }
+    setAddingPage(true);
+    setError(null);
+    try {
+      const imgs = await downscaleAll(files);
+      const r = await api.transcribe(imgs, true);
+      const n = r.transcription;
+      setImages((cur) => [...cur, ...imgs]);
+      setT((cur) => ({
+        ...cur,
+        question_text: cur.question_text || n.question_text,
+        question_math: cur.question_math.some((q) => q.trim()) ? cur.question_math : n.question_math,
+        lines: [...cur.lines.filter((l) => l.trim()), ...n.lines],
+        unclear: [...cur.unclear, ...n.unclear],
+      }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setAddingPage(false);
     }
   }
 
@@ -517,15 +546,17 @@ export default function Home() {
         <section className="start">
           <h1>{lang === "en" ? <>Where did your <em>thinking</em> slip?</> : <>Galti <em>kahan</em> hui?</>}</h1>
           <p className="sub">{T.tagline}</p>
+          {/* No `capture`: it forces the camera and one shot. Without it, phones offer camera OR gallery (several pages). */}
           <label className="upload">
             {T.upload}
-            <input type="file" accept="image/*" capture="environment" onChange={(e) => onFile(e.target.files?.[0])} hidden />
+            <input type="file" accept="image/*" multiple onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} hidden />
           </label>
+          <p className="muted">{T.uploadHint}</p>
           <button className="link" onClick={() => { reset(); setPhase("confirm"); }}>{T.typeInstead}</button>
           <h3>{T.orSample}</h3>
           <div className="samples">
             {SAMPLES.map((s) => (
-              <button key={s.id} className="sample" onClick={() => { reset(); setImage(s.image); setT(s.t); setPhase("confirm"); }}>
+              <button key={s.id} className="sample" onClick={() => { reset(); setImages([s.image]); setT(s.t); setPhase("confirm"); }}>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={s.image} alt={`${s.name}'s handwritten working`} />
                 <b>{s.name}</b><span>{s.blurb}</span>
@@ -538,9 +569,8 @@ export default function Home() {
 
       {phase === "reading" && (
         <section className="reading">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          {image && <img src={image} alt="your upload" className="scan" />}
-          <p className="pulse">{T.reading}</p>
+          <div className="pages">{/* eslint-disable-next-line @next/next/no-img-element */}{images.map((src, i) => <img key={i} src={src} alt={`page ${i + 1}`} className="scan" />)}</div>
+          <p className="pulse">{images.length > 1 ? T.readingPages(images.length) : T.reading}</p>
         </section>
       )}
 
@@ -549,8 +579,19 @@ export default function Home() {
           <h2>{T.confirmTitle}</h2>
           <p className="sub">{T.confirmSub}</p>
           <div className="confirm-grid">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            {image && <img src={image} alt="your upload" className="thumb" />}
+            <div className="thumbs">
+              {images.map((src, i) => (
+                <figure key={i}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={src} alt={`page ${i + 1}`} className="thumb" />
+                  {images.length > 1 && <figcaption>Page {i + 1}</figcaption>}
+                </figure>
+              ))}
+              <label className={`upload small ${addingPage ? "busy" : ""}`}>
+                {addingPage ? <span className="pulse">{T.readingMore}</span> : T.addPage}
+                <input type="file" accept="image/*" multiple disabled={addingPage} onChange={(e) => { addPage(e.target.files); e.target.value = ""; }} hidden />
+              </label>
+            </div>
             <div className="fields">
               {t.unclear.length > 0 && <div className="card warn">{T.unclear} {t.unclear.join("; ")}</div>}
               <label>{T.question}<input value={t.question_text} onChange={(e) => setT({ ...t, question_text: e.target.value })} /></label>

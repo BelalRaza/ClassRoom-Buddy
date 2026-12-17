@@ -2,7 +2,12 @@ import type { Lang } from "./types";
 
 const en = {
   tagline: "Upload your attempt. Find where your thinking slipped. Fix it yourself.",
-  upload: "📷 Upload a photo of your working",
+  upload: "📷 Upload photos of your working",
+  uploadHint: "Long solution? Pick up to 4 pages at once.",
+  addPage: "➕ Add another page",
+  readingPages: (n: number) => `Reading your ${n} pages…`,
+  readingMore: "Reading the new page…",
+  tooMany: "Up to 4 photos at a time. Add the rest with \"Add another page\".",
   orSample: "Or try a sample student",
   typeInstead: "No photo? Type your working instead",
   reading: "Reading your handwriting…",
@@ -92,7 +97,12 @@ export type UIText = typeof en;
 const hinglish: UIText = {
   ...en,
   tagline: "Apna attempt upload karo. Dekho galti kahan hui. Khud theek karo.",
-  upload: "📷 Apne solution ki photo upload karo",
+  upload: "📷 Apne solution ki photos upload karo",
+  uploadHint: "Lamba solution? Ek saath 4 pages tak chun sakte ho.",
+  addPage: "➕ Ek aur page jodo",
+  readingPages: (n: number) => `Tumhare ${n} pages padh raha hoon…`,
+  readingMore: "Naya page padh raha hoon…",
+  tooMany: "Ek baar mein 4 photos tak. Baaki \"Ek aur page jodo\" se jodo.",
   orSample: "Ya ek sample student try karo",
   typeInstead: "Photo nahi hai? Apna working type kar do",
   reading: "Tumhari handwriting padh raha hoon…",

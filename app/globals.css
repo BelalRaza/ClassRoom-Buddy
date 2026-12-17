@@ -167,3 +167,13 @@ button.linkish { background: none; border: none; padding: 4px 0; color: var(--hi
 .board-status { font-family: ui-sans-serif, system-ui, sans-serif; font-size: .8rem; color: #9fb8a8; margin-top: 4px; }
 .board-lang { display: inline-flex; align-items: center; gap: 6px; font-family: ui-sans-serif, system-ui, sans-serif; font-size: .85rem; color: #9fb8a8; }
 .board-lang button.on { background: #ffd76a; color: #1f2a24; border-color: #ffd76a; }
+
+/* several pages */
+.pages { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+.pages .scan { max-width: min(260px, 46%); }
+.thumbs { display: flex; flex-direction: column; gap: 10px; }
+.thumbs figure { margin: 0; }
+.thumbs figcaption { font-size: .8rem; color: var(--muted); text-align: center; }
+.thumbs .thumb { position: static; }
+.upload.small { font-size: .9rem; padding: 10px 12px; text-align: center; }
+.upload.busy { opacity: .7; cursor: progress; }

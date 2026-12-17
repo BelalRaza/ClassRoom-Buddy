@@ -14,7 +14,8 @@ export type LLMRequest<T> = {
   label: string;
   system: string;
   user: string;
-  image?: { mime: string; base64: string };
+  /** Photos, in order (e.g. page 1, page 2). */
+  images?: { mime: string; base64: string }[];
   /** Return an error string to reject the answer and try the next model. */
   validate?: (data: T) => string | null;
   maxOutputTokens?: number;
@@ -51,7 +52,7 @@ export function extractJson(text: string): unknown {
 
 async function callGemini(p: Provider, req: LLMRequest<unknown>, signal: AbortSignal): Promise<string> {
   const parts: unknown[] = [{ text: req.user }];
-  if (req.image) parts.push({ inline_data: { mime_type: req.image.mime, data: req.image.base64 } });
+  for (const img of req.images ?? []) parts.push({ inline_data: { mime_type: img.mime, data: img.base64 } });
   const send = (key: string, thinking: boolean) =>
     fetch(`https://generativelanguage.googleapis.com/v1beta/models/${p.model}:generateContent`, {
       method: "POST",
@@ -90,11 +91,11 @@ async function callGemini(p: Provider, req: LLMRequest<unknown>, signal: AbortSi
 async function callOpenAIStyle(p: Provider, req: LLMRequest<unknown>, signal: AbortSignal): Promise<string> {
   const url = p.name === "groq" ? "https://api.groq.com/openai/v1/chat/completions" : "https://openrouter.ai/api/v1/chat/completions";
   const content: unknown[] = [{ type: "text", text: req.user }];
-  if (req.image) content.push({ type: "image_url", image_url: { url: `data:${req.image.mime};base64,${req.image.base64}` } });
+  for (const img of req.images ?? []) content.push({ type: "image_url", image_url: { url: `data:${img.mime};base64,${img.base64}` } });
   const body: Record<string, unknown> = {
     model: p.model,
     temperature: 0.2,
-    messages: [{ role: "system", content: req.system }, { role: "user", content: req.image ? content : req.user }],
+    messages: [{ role: "system", content: req.system }, { role: "user", content: req.images?.length ? content : req.user }],
   };
   if (p.name === "groq") {
     // Groq's free tier allows ~1000 output tokens per minute, so keep replies short and skip visible reasoning.
