@@ -1,0 +1,21 @@
+# dependencies
+node_modules/
+
+# next.js
+.next/
+out/
+next-env.d.ts
+*.tsbuildinfo
+
+# secrets: real keys live only here, never committed
+.env
+.env.local
+.env.*.local
+
+# misc
+.DS_Store
+.vercel
+npm-debug.log*
+
+# local tooling
+.claude/
