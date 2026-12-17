@@ -177,3 +177,6 @@ button.linkish { background: none; border: none; padding: 4px 0; color: var(--hi
 .thumbs .thumb { position: static; }
 .upload.small { font-size: .9rem; padding: 10px 12px; text-align: center; }
 .upload.busy { opacity: .7; cursor: progress; }
+.board-speed { display: inline-flex; align-items: center; gap: 4px; font-family: ui-sans-serif, system-ui, sans-serif; font-size: .85rem; color: #9fb8a8; }
+.board-speed button { padding: 4px 8px; }
+.board-speed button.on { background: #ffd76a; color: #1f2a24; border-color: #ffd76a; }

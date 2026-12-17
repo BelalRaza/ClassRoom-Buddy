@@ -264,8 +264,15 @@ FINAL ANSWER: ${solved.final_answer}`,
     validate: (d) => (d?.intro && d?.recap && Array.isArray(d?.steps) && d.steps.length === n ? null : `need intro, recap and exactly ${n} steps`),
   });
   const d = r.data;
+  // The Devanagari copy is only for the voice. Use it only if it lines up step for step and really
+  // is Devanagari; otherwise the Roman captions are spoken, as before.
+  const sp = d.speech;
+  const deva = (x: unknown) => typeof x === "string" && /[\u0900-\u097F]/.test(x);
+  const speech = lang === "hinglish" && sp && deva(sp.intro) && deva(sp.recap) && Array.isArray(sp.steps) && sp.steps.length === n && sp.steps.every(deva)
+    ? { intro: String(sp.intro), wrong: String(sp.wrong ?? ""), steps: sp.steps.map(String), recap: String(sp.recap) }
+    : undefined;
   return {
-    intro: String(d.intro), wrong: String(d.wrong ?? ""), steps: d.steps.map(String), recap: String(d.recap),
+    intro: String(d.intro), wrong: String(d.wrong ?? ""), steps: d.steps.map(String), recap: String(d.recap), speech,
     llm: { provider: r.provider, model: r.model, attempts: r.attempts },
   };
 }

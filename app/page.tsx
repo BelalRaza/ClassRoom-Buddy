@@ -484,7 +484,7 @@ export default function Home() {
               lessons={lessons}
               lang={lang}
               requestLesson={ensureLesson}
-              labels={{ title: T.replayTitle, youWrote: T.youWrote, answer: T.answer, lessonLoading: T.lessonLoading, voiceLoading: T.voiceLoading, voiceDevice: T.voiceDevice, slower: T.slower, normal: T.normal, voiceLang: T.voiceLang, voiceWait: T.voiceWait, noVoice: T.noVoice }}
+              labels={{ title: T.replayTitle, youWrote: T.youWrote, answer: T.answer, lessonLoading: T.lessonLoading, voiceLoading: T.voiceLoading, voiceDevice: T.voiceDevice, speed: T.speed, voiceLang: T.voiceLang, voiceWait: T.voiceWait, noVoice: T.noVoice }}
             />
           </div>
         );

@@ -25,7 +25,8 @@ export async function speakToWav(text: string, lang: "en" | "hinglish"): Promise
   if (hit) return hit;
   // Plain text only. Tested: these models read any "say it calmly:" style prefix out loud, and
   // reject a system instruction ("Developer instruction is not enabled"). Pace is set by the player.
-  void lang;
+  // Chosen by ear from side-by-side samples: Sulafat (warm) reading Devanagari for Hinglish, Kore for English.
+  const voiceName = lang === "hinglish" ? process.env.TTS_VOICE_HINGLISH || "Sulafat" : process.env.TTS_VOICE || "Kore";
   const errors: string[] = [];
   for (const model of (process.env.TTS_MODELS || DEFAULT_TTS).split(",").map((m) => m.trim()).filter(Boolean)) {
     for (const { key, i } of keysFor(model)) try {
@@ -37,7 +38,7 @@ export async function speakToWav(text: string, lang: "en" | "hinglish"): Promise
           contents: [{ parts: [{ text }] }],
           generationConfig: {
             responseModalities: ["AUDIO"],
-            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: process.env.TTS_VOICE || "Kore" } } },
+            speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } },
           },
         }),
       });

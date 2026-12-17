@@ -122,7 +122,11 @@ export function speak(text: string, onEnd?: () => void, rate = 0.9, onFail?: () 
   const clean = text.replace(/\^2/g, " squared").replace(/\^/g, " to the power ").replace(/\*/g, " times ");
   const sentences = clean.match(/[^.!?]+[.!?]*/g)?.map((x) => x.trim()).filter(Boolean) ?? [clean];
   const voices = window.speechSynthesis.getVoices();
-  const v = voices.find((x) => x.lang === "en-IN") ?? voices.find((x) => x.lang.startsWith("en"));
+  // Devanagari text needs a Hindi voice; anything else an Indian-English one if the device has it.
+  const hindi = /[\u0900-\u097F]/.test(clean);
+  const v = hindi
+    ? voices.find((x) => x.lang === "hi-IN") ?? voices.find((x) => x.lang.startsWith("hi")) ?? voices.find((x) => x.lang === "en-IN")
+    : voices.find((x) => x.lang === "en-IN") ?? voices.find((x) => x.lang.startsWith("en"));
   let i = 0;
   const next = () => {
     if (i >= sentences.length) { done(); return; }

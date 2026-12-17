@@ -90,5 +90,14 @@ RULES
 - Never say "easy", "simple", "obviously" or "just".
 - ${languageRule(lang)} (Since this will be spoken, write numbers and maths as words in that language's natural style, e.g. Hinglish: "x ka square", "paanch x".)
 
-Return ONLY JSON: {"intro": string, "wrong": string, "steps": string[], "recap": string}`;
+${lang === "hinglish" ? `
+SPEECH COPY (Hinglish only)
+The fields above are shown on screen in Roman Hinglish. Also return "speech": the SAME sentences, rewritten for the voice:
+Hindi words in Devanagari, English words in English letters, exactly as spoken. Example:
+  screen: "Dekho, line teen mein tumne bracket kholte waqt sirf aath likha."
+  speech: "देखो, line तीन में तुमने bracket खोलते वक़्त सिर्फ़ आठ लिखा।"
+Numbers as Hindi words in Devanagari (तीन, आठ); variables, "plus", "minus", "square", "bracket", "equation" stay in English letters. Same meaning, same order, one entry per step.
+
+Return ONLY JSON: {"intro": string, "wrong": string, "steps": string[], "recap": string, "speech": {"intro": string, "wrong": string, "steps": string[], "recap": string}}` : `
+Return ONLY JSON: {"intro": string, "wrong": string, "steps": string[], "recap": string}`}`;
 }

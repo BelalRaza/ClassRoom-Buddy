@@ -76,5 +76,7 @@ export interface Lesson {
   wrong: string;
   steps: string[]; // same length as SolveResult.steps
   recap: string;
+  /** Hinglish only: the same sentences with Hindi in Devanagari, for the voice (captions stay Roman). */
+  speech?: { intro: string; wrong: string; steps: string[]; recap: string };
   llm: LLMInfo;
 }

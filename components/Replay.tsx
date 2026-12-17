@@ -29,27 +29,32 @@ export interface ReplayProps {
   requestLesson: (l: Lang) => void;
   labels: {
     title: string; youWrote: string; answer: string; lessonLoading: string; voiceLoading: string; voiceDevice: string;
-    slower: string; normal: string; voiceLang: string; voiceWait: (s: number) => string; noVoice: string;
+    speed: string; voiceLang: string; voiceWait: (s: number) => string; noVoice: string;
   };
 }
 
-type Frame = { kind: "q" | "wrong" | "step" | "ans"; i?: number; say: string };
+/** `say` is the caption on screen; `speak` is what the voice reads (Devanagari for Hinglish when available). */
+type Frame = { kind: "q" | "wrong" | "step" | "ans"; i?: number; say: string; speak: string };
 
 type FrameInput = Pick<ReplayProps, "question" | "wrongLine" | "wrongNote" | "steps" | "answer"> & { lesson: Lesson | null; title: string; answerLabel: string };
 
 /** Narration per frame: the lesson script when it has arrived, else the short notes we already have. */
 export function buildFrames({ question, wrongLine, wrongNote, steps, answer, lesson, title, answerLabel }: FrameInput): Frame[] {
+  const sp = lesson?.speech;
+  const f = (kind: Frame["kind"], say: string, speak: string | undefined, i?: number): Frame => ({ kind, i, say, speak: speak || say });
   return [
-    { kind: "q", say: lesson?.intro || `${title}. ${question}` },
-    ...(wrongLine ? [{ kind: "wrong" as const, say: lesson?.wrong || wrongNote || "" }] : []),
-    ...steps.map((s, i) => ({ kind: "step" as const, i, say: lesson?.steps[i] || s.why })),
-    { kind: "ans", say: lesson?.recap || `${answerLabel}: ${answer}` },
+    f("q", lesson?.intro || `${title}. ${question}`, sp?.intro),
+    ...(wrongLine ? [f("wrong", lesson?.wrong || wrongNote || "", sp?.wrong)] : []),
+    ...steps.map((s, i) => f("step", lesson?.steps[i] || s.why, sp?.steps[i], i)),
+    f("ans", lesson?.recap || `${answerLabel}: ${answer}`, sp?.recap),
   ];
 }
 
 /** The whole narration as one text, so it is spoken as one clip (the page pre-fetches this exact string). */
-export const narration = (frames: Frame[]) => frames.map((f) => f.say).filter(Boolean).join("\n\n");
-const RATE = { normal: 0.9, slow: 0.78 }; // raw TTS runs at ~185 words/min; a classroom pace is ~150
+export const narration = (frames: Frame[]) => frames.map((f) => f.speak).filter(Boolean).join("\n\n");
+// Raw TTS runs at ~185 words/min; "1×" is a classroom pace (~150), and the other speeds are relative to it.
+const BASE_RATE = 0.9;
+const SPEEDS = [0.75, 1, 1.25, 1.5];
 
 export default function Replay({ question, wrongLine, wrongNote, steps, answer, lessons, lang: uiLang, requestLesson, labels }: ReplayProps) {
   // The voice language follows the page language until the student picks one here.
@@ -66,7 +71,8 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
 
   // Where each frame starts, as a fraction of the whole narration (by word count).
   const starts = useMemo(() => {
-    const w = frames.map((f) => Math.max(1, f.say.split(/\s+/).filter(Boolean).length));
+    // The audio follows the spoken text, so time the board by its words.
+    const w = frames.map((f) => Math.max(1, f.speak.split(/\s+/).filter(Boolean).length));
     const total = w.reduce((a, b) => a + b, 0);
     let acc = 0;
     return w.map((n) => { const s = acc / total; acc += n; return s; });
@@ -76,7 +82,7 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
   const [pos, setPos] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [voice, setVoice] = useState(true);
-  const [slow, setSlow] = useState(false);
+  const [speed, setSpeed] = useState(1);
   const [clip, setClip] = useState<{ url: string } | null | "loading" | "failed">(null);
   const audio = useRef<HTMLAudioElement | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -131,18 +137,18 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
   useEffect(() => {
     if (!useClip || !audio.current) return;
     const a = audio.current;
-    a.playbackRate = slow ? RATE.slow : RATE.normal;
+    a.playbackRate = BASE_RATE * speed;
     if (playing) a.play().catch(() => setClip("failed"));
     else a.pause();
-  }, [playing, useClip, slow]);
+  }, [playing, useClip, speed]);
 
   // Mode 2: device voice or no voice. Frames advance after speaking, or after reading time.
   useEffect(() => {
     if (!playing || useClip || waiting) return;
     let cancelled = false;
-    const say = frames[pos].say;
+    const say = frames[pos].speak;
     const started = Date.now();
-    const readTime = Math.max(2500, say.split(/\s+/).length * 330); // ~180 words/min reading pace
+    const readTime = Math.max(2500, (say.split(/\s+/).length * 330) / speed); // ~180 words/min reading pace
     const next = (spoken: boolean) => {
       if (cancelled) return;
       timer.current = setTimeout(() => {
@@ -152,10 +158,10 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
         });
       }, spoken ? 500 : Math.max(0, readTime - (Date.now() - started)));
     };
-    if (deviceVoice && say) speak(say, () => next(true), slow ? 0.8 : 0.92, () => { setMute(true); next(false); });
+    if (deviceVoice && say) speak(say, () => next(true), 0.92 * speed, () => { setMute(true); next(false); });
     else next(false);
     return () => { cancelled = true; stopSpeaking(); if (timer.current) clearTimeout(timer.current); };
-  }, [pos, playing, useClip, deviceVoice, voice, clip, slow, frames]);
+  }, [pos, playing, useClip, deviceVoice, voice, clip, speed, frames]);
 
   useEffect(() => () => stopAll(), []);
 
@@ -176,7 +182,7 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
     if (useClip) {
       const a = audio.current ?? (audio.current = new Audio());
       if (a.src !== clip.url) a.src = clip.url;
-      a.playbackRate = slow ? RATE.slow : RATE.normal;
+      a.playbackRate = BASE_RATE * speed;
       a.play().catch(() => setClip("failed"));
     }
   }
@@ -229,7 +235,12 @@ export default function Replay({ question, wrongLine, wrongNote, steps, answer, 
         <button onClick={() => go(Math.max(0, pos - 1))} disabled={pos === 0}>◀</button>
         <button onClick={() => go(Math.min(frames.length - 1, pos + 1))} disabled={pos >= frames.length - 1}>▶</button>
         <button onClick={() => { stopAll(); setPlaying(false); setVoice((v) => !v); }}>{voice ? "🔊 Voice on" : "🔇 Voice off"}</button>
-        <button onClick={() => setSlow((s) => !s)}>{slow ? labels.normal : labels.slower}</button>
+        <span className="board-speed" role="group" aria-label={labels.speed}>
+          {labels.speed}
+          {SPEEDS.map((x) => (
+            <button key={x} className={speed === x ? "on" : ""} aria-pressed={speed === x} onClick={() => setSpeed(x)}>{x}×</button>
+          ))}
+        </span>
         <span className="board-progress">{pos + 1}/{frames.length}</span>
       </div>
     </div>
