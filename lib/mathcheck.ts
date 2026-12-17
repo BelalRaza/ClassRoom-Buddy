@@ -588,3 +588,74 @@ export function toTex(raw: string): string | null {
     return null;
   }
 }
+
+// ---------------------------------------------------------------------------
+// 8. Checking a tutor's maths claims (doubt box)
+// ---------------------------------------------------------------------------
+
+/**
+ * identity  : true for every value (a rule, e.g. (a+b)^2 = a^2 + 2ab + b^2, or plain arithmetic)
+ * true-here : true for this problem's verified answer (e.g. 4y = 4 when y = 1)
+ * false     : neither
+ * unknown   : can't be read as maths (words inside, inequalities); not judged
+ */
+export type ClaimTruth = "identity" | "true-here" | "false" | "unknown";
+
+function pairTruth(a: string, b: string, solutions: Solution[]): ClaimTruth {
+  let A: string, B: string, vars: string[], pts: Solution[];
+  try {
+    A = normalizeMath(a); B = normalizeMath(b);
+    vars = [...new Set([...symbolsOf(A), ...symbolsOf(B)])];
+    pts = randomPoints(vars);
+    if (pts.every((pt) => close(evalNum(A, pt), evalNum(B, pt), 1e-6))) return "identity";
+  } catch {
+    return "unknown";
+  }
+  const usable = solutions.filter((s) => vars.every((v) => v in s));
+  try {
+    if (usable.some((s) => close(evalNum(A, s), evalNum(B, s), 1e-6))) return "true-here";
+  } catch {
+    return "unknown";
+  }
+  return "false";
+}
+
+/** Judge "lhs = rhs" (also chains a = b = c, and "x = 2 or x = 3"). The worst part decides. */
+export function claimTruth(claim: string, solutions: Solution[] = []): ClaimTruth {
+  // "LHS = RHS" is words, not L*H*S; never judge it.
+  if (/[<>≤≥≠]|!=/.test(claim) || /\b[LR]\.?H\.?S\.?\b/i.test(claim) || isWordsLine(claim)) return "unknown";
+  const pieces = claim.split(/\s*(?:\bor\b|\band\b|,)\s*/).filter((p) => p.includes("="));
+  if (!pieces.length) return "unknown";
+  let verdict: ClaimTruth = "identity";
+  for (const piece of pieces) {
+    const parts = piece.split("=").map((s) => s.trim());
+    if (parts.length < 2 || parts.some((p) => !p)) return "unknown";
+    for (let k = 0; k + 1 < parts.length; k++) {
+      const r = pairTruth(parts[k], parts[k + 1], solutions);
+      if (r === "false") return "false";
+      if (r === "unknown") verdict = "unknown";
+      else if (r === "true-here" && verdict === "identity") verdict = "true-here";
+    }
+  }
+  return verdict;
+}
+
+/**
+ * Pull checkable equations out of prose: "So (1 + 2)^2 = 9, not 5." → ["(1 + 2)^2 = 9"].
+ * Leading/trailing words are dropped; a fragment with words left inside is skipped, never guessed.
+ */
+export function mathBits(text: string): string[] {
+  const isWord = (t: string) => /^[A-Za-z']{2,}$/.test(t) && !KNOWN_WORDS.has(t.toLowerCase());
+  const out: string[] = [];
+  for (const raw of text.replace(/[`"“”‘’]/g, "").split(/[;:!?\n]|[.,](?=\s|$)/)) {
+    if (!raw.includes("=") || /!=|≠|<|>/.test(raw)) continue;
+    const toks = raw.trim().split(/\s+/);
+    while (toks.length && isWord(toks[0])) toks.shift();
+    while (toks.length && isWord(toks[toks.length - 1])) toks.pop();
+    const bit = toks.join(" ");
+    const i = bit.indexOf("="), j = bit.lastIndexOf("=");
+    if (i < 0 || !bit.slice(0, i).trim() || !bit.slice(j + 1).trim() || isWordsLine(bit)) continue;
+    out.push(bit);
+  }
+  return out;
+}

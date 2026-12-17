@@ -52,6 +52,8 @@ export const api = {
     post<{ transcription: Transcription; llm: SolveResult["llm"] }>("/api/transcribe", { images, continuation }),
   solve: (t: Transcription, lang: Lang) => post<SolveResult>("/api/solve", { ...t, lang }),
   tutor: (t: Transcription, solved: SolveResult, lang: Lang) => post<TutorResult>("/api/tutor", { ...t, solved, lang }),
+  doubt: (t: Transcription, solved: SolveResult, ctx: { diagnosis: string; title: string; hints: string[]; unlocked: boolean }, history: { q: string; a: string }[], question: string, lang: Lang) =>
+    post<{ reply: string; check: { question: string; answer: number } | null; on_topic: boolean; checkedClaims: number }>("/api/doubt", { ...t, solved, ...ctx, history, question, lang }),
   lesson: (t: Transcription, solved: SolveResult, wrongLine: number | null, diagnosis: string, lang: Lang) =>
     post<Lesson>("/api/lesson", { ...t, solved, wrongLine, diagnosis, lang }),
 };

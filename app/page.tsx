@@ -408,7 +408,7 @@ export default function Home() {
               }} />
             ) : !finishedTwin && (
               <div className="row">
-                <input value={twinInput} onChange={(e) => setTwinInput(e.target.value)} placeholder={T.twinPlaceholder} onKeyDown={(e) => e.key === "Enter" && checkTwin()} />
+                <input value={twinInput} onChange={(e) => setTwinInput(e.target.value)} placeholder={tut?.twin && tut.twin.task !== "solve_equation" ? T.twinPlaceholderExpr : tut?.twin && tut.twin.variables.length > 1 ? T.twinPlaceholder.replace("x = 2", "x = 1, y = 2") : T.twinPlaceholder} onKeyDown={(e) => e.key === "Enter" && checkTwin()} />
                 <button className="primary" onClick={checkTwin} disabled={!twinInput.trim()}>{T.check}</button>
               </div>
             )}
@@ -669,7 +669,16 @@ export default function Home() {
               </div>
             )}
             <div ref={feedEnd} />
+            <div className="fab-space" />
           </div>
+          {/* A side conversation, so it lives in its own layer (floating button + panel), not in the lesson's flow. */}
+          {phase === "tutor" && solved && tut && (
+            <DoubtBox
+              t={t} solved={solved} tut={tut} lang={lang} T={T}
+              unlocked={allCorrect || cards.some((c) => c.k === "solution" || c.k === "wrap")}
+              hints={cards.flatMap((c) => (c.k === "rung" && (c.rung === "hint_where" || c.rung === "hint_what") ? [tut[c.rung]] : []))}
+            />
+          )}
         </section>
       )}
       <footer>Prototype for Seekho · answers are checked by code, explanations by AI · <a href="https://github.com/BelalRaza/ClassRoom-Buddy" target="_blank" rel="noreferrer">source</a></footer>
@@ -758,6 +767,123 @@ function MathLineOrText({ text }: { text: string }) {
   const m = /^(.*?:\s*)([^:]*[=^+\-*/][^:]*)$/.exec(text);
   if (!m || /[a-z]{4,}/i.test(m[2].replace(/sin|cos|tan|sqrt|theta/g, ""))) return <>{text}</>;
   return <>{m[1]}<MathLine raw={m[2].trim()} /></>;
+}
+
+/**
+ * "Ask a doubt": the questions a student would hesitate to ask in class. Replies are Socratic and
+ * every equation in them was checked by code on the server; the mini-check's answer is computed by code.
+ */
+const DOUBT_LIMIT = 5;
+type DoubtItem = { q: string; a?: string; checked?: number; check?: { question: string; answer: number } | null; error?: boolean };
+
+function DoubtBox({ t, solved, tut, lang, T, unlocked, hints }: {
+  t: Transcription; solved: SolveResult; tut: TutorResult; lang: Lang; T: ReturnType<typeof uiText>; unlocked: boolean; hints: string[];
+}) {
+  const [items, setItems] = useState<DoubtItem[]>([]);
+  const [q, setQ] = useState("");
+  const [busy, setBusy] = useState(false);
+  // Minimising only hides the panel; it stays mounted, so the conversation is kept for this problem.
+  const [open, setOpen] = useState(false);
+  const [unread, setUnread] = useState(false);
+  const openRef = useRef(open);
+  openRef.current = open;
+  const end = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+  const used = items.filter((x) => x.a).length;
+  const left = DOUBT_LIMIT - used;
+  useEffect(() => { if (open) end.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }, [items, busy, open]);
+  useEffect(() => {
+    if (!open) return;
+    setUnread(false);
+    if (window.innerWidth > 820) requestAnimationFrame(() => input.current?.focus()); // on phones, don't pop the keyboard up uninvited
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  async function ask(text: string) {
+    const question = text.trim();
+    if (!question || busy || left <= 0) return;
+    setQ("");
+    setBusy(true);
+    const history = items.filter((x) => x.a).slice(-4).map((x) => ({ q: x.q, a: x.a! }));
+    setItems((xs) => [...xs, { q: question }]);
+    try {
+      const r = await api.doubt(t, solved, { diagnosis: tut.diagnosis, title: tut.title, hints, unlocked }, history, question, lang);
+      setItems((xs) => xs.map((x, i) => (i === xs.length - 1 ? { ...x, a: r.reply, checked: r.checkedClaims, check: r.check } : x)));
+      if (!openRef.current) setUnread(true);
+    } catch {
+      setItems((xs) => xs.map((x, i) => (i === xs.length - 1 ? { ...x, error: true } : x)));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <button className={`doubt-fab ${open ? "open" : ""}`} aria-expanded={open} aria-controls="doubt-panel" onClick={() => setOpen((o) => !o)}>
+        {open ? "✕" : T.doubtFab}
+        {unread && !open && <span className="dot" aria-label="new reply" />}
+      </button>
+      <div id="doubt-panel" className={`doubt-panel ${open ? "open" : ""}`} role="dialog" aria-label={T.doubtTitle} aria-hidden={!open}>
+        <header>
+          <b>{T.doubtTitle}</b>
+          <button className="doubt-min" onClick={() => setOpen(false)} aria-label={T.doubtMinimise} title={T.doubtMinimise}>—</button>
+        </header>
+        <div className="doubt-msgs">
+      {!items.length && <p className="muted">{T.doubtSub}</p>}
+      {items.map((x, i) => (
+        <div key={i} className="doubt-turn">
+          <div className="doubt-q"><b>{T.doubtYou}:</b> {x.q}</div>
+          {x.a && (
+            <div className="doubt-a">
+              <p>{x.a}</p>
+              {!!x.checked && <span className="doubt-checked">{T.doubtChecked(x.checked)}</span>}
+              {x.check && <MiniCheck c={x.check} T={T} />}
+            </div>
+          )}
+          {x.error && <div className="doubt-a bad-text">{T.doubtFail}</div>}
+        </div>
+      ))}
+      {busy && <p className="pulse">{T.doubtThinking}</p>}
+          <div ref={end} />
+        </div>
+        <div className="doubt-input">
+      {left > 0 ? (
+        <>
+          {!items.length && (
+            <div className="chips">{T.doubtChips.map((c) => <button key={c} onClick={() => ask(c)} disabled={busy}>{c}</button>)}</div>
+          )}
+          <div className="row">
+            <input ref={input} value={q} maxLength={400} placeholder={T.doubtPlaceholder} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ask(q)} disabled={busy} />
+            <button className="primary" onClick={() => ask(q)} disabled={busy || !q.trim()}>{T.doubtAsk}</button>
+          </div>
+          {used > 0 && <p className="muted small">{T.doubtLeft(left)}</p>}
+        </>
+      ) : (
+        <p className="muted">{T.doubtLimit}</p>
+      )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+function MiniCheck({ c, T }: { c: { question: string; answer: number }; T: ReturnType<typeof uiText> }) {
+  const [v, setV] = useState("");
+  const [res, setRes] = useState<null | boolean>(null);
+  const check = () => { try { setRes(Math.abs(evalExpr(v) - c.answer) < 1e-6); } catch { setRes(false); } };
+  return (
+    <div className="mini-check">
+      <span>{T.doubtTry} {c.question}</span>
+      <div className="row">
+        <input value={v} onChange={(e) => { setV(e.target.value); setRes(null); }} onKeyDown={(e) => e.key === "Enter" && v.trim() && check()} />
+        <button onClick={check} disabled={!v.trim()}>{T.check}</button>
+      </div>
+      {res === true && <p className="good-text">{T.correct}</p>}
+      {res === false && <p className="bad-text">{T.notQuite}</p>}
+    </div>
+  );
 }
 
 /** For practice questions the code can't verify: show the answer, the student marks themselves honestly. */

@@ -4,8 +4,9 @@
  */
 import {
   trace, verifySolutions, scanRoots, findCounterexample, parseAnswer, sameSolutions,
-  sameExpression, checkFixedLine, normalizeMath, TraceInput,
+  sameExpression, checkFixedLine, normalizeMath, TraceInput, claimTruth, mathBits,
 } from "../lib/mathcheck";
+import { revealsAnswer } from "../lib/pipeline";
 
 let pass = 0, fail = 0;
 function expect(name: string, cond: boolean, extra?: unknown) {
@@ -113,6 +114,22 @@ console.log("linear equations in two variables (substitution method)");
   expect("x − y = 4 → x = 4 − y: break at line 1", run(["x = 4 - y", "2(4 - y) + 3y = 13", "y = 5"]).i === 0);
   expect("labelled lines are checked, not skipped", run(["From equation 2, x = 4 - y", "Substituting in (1): 2(4 - y) + 3y = 13"]).i === 0);
   expect("ordered pair (5, 1) is read as x = 5, y = 1", sameSolutions(parseAnswer("(5, 1)", ["x", "y"]) ?? [], sol));
+}
+
+console.log("doubt box: the code checks every equation a reply contains");
+{
+  const sol = [{ x: 3 }];
+  expect("a rule that is true: identity", claimTruth("(a + b)^2 = a^2 + 2ab + b^2", sol) === "identity");
+  expect("the student's wrong rule is caught as false", claimTruth("(a + b)^2 = a^2 + b^2", sol) === "false");
+  expect("arithmetic example is checked", claimTruth("(1 + 2)^2 = 9", sol) === "identity" && claimTruth("(1 + 2)^2 = 5", sol) === "false");
+  expect("true for this problem's answer", claimTruth("6x = 18", sol) === "true-here");
+  expect("LHS = RHS is words, not judged", claimTruth("LHS = RHS", sol) === "unknown");
+  expect("equations are pulled out of Hinglish prose", mathBits("Try karo: (1 + 2)^2 = 9, par 1^2 + 2^2 = 5. Toh x = 3 aata hai.").join("|") === "(1 + 2)^2 = 9|1^2 + 2^2 = 5|x = 3");
+  const riya = { solutions: sol, task: "solve_equation" as const, final_answer: "x = 3" };
+  expect("'x = 3' gives the answer away", revealsAnswer("x = 3", riya));
+  expect("'x = 1' (a test value) does not", !revealsAnswer("x = 1", riya));
+  const simp = { solutions: [], task: "simplify" as const, final_answer: "x^2 + x" };
+  expect("simplify: stating the final form gives it away", revealsAnswer("x^2 - 4x + 5x = x^2 + x", simp));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);
