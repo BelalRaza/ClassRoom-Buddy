@@ -63,7 +63,7 @@ FIELDS
 - hint_what: rung 2. Name the operation that went wrong, as a question.
 - wrong_rule: ONLY for a "bug": the general wrong rule the student used, with letters a, b, x, in plain ASCII, e.g. {"lhs": "(a+b)^2", "rhs": "a^2+b^2"}. It must be false in general. Otherwise null.
 - contradiction_intro: one line inviting the student to test their own rule on small numbers. Do NOT include any numbers: the app computes and shows them.
-- worked_example: a DIFFERENT question with the SAME structure and different numbers, solved correctly in 3-5 steps, each step {math, say}.
+- worked_example: a DIFFERENT question with the SAME structure and different numbers, solved correctly in 3-5 steps. question_math and task follow the same rules as the original (it is checked by computer). Each step is {math, say}: math is one plain-ASCII line that is TRUE, say is one sentence explaining it.
 - prerequisite: a tiny question checking the underlying skill. check_expr is a plain arithmetic expression whose value is the answer (e.g. "(2+3)^2"). explain: one line teaching that skill.
 - twin: a NEW practice question of the same type and difficulty that tests the same idea, different from the worked example. It must have a definite answer (not an identity true for every x, not impossible). Give its exact answer in the same format as solutions, e.g. [{"x":"4"}]; it is checked by computer. question_math follows the same rules as the original, and task is the same as the original's.
 - common_mistakes: 2-3 short mistakes students often make on this kind of question.
@@ -72,5 +72,23 @@ FIELDS
 - break_line: 1-based line number where the working breaks. Copy the checker's line if given; otherwise use your best judgement, or 0 if fully correct.
 
 Return ONLY JSON:
-{"error_type": string, "misconception_id": string, "title": string, "diagnosis": string, "praise_found": string, "hint_where": string, "hint_what": string, "wrong_rule": {"lhs": string, "rhs": string} | null, "contradiction_intro": string, "worked_example": {"question": string, "steps": [{"math": string, "say": string}]}, "prerequisite": {"question": string, "check_expr": string, "explain": string}, "twin": {"question_text": string, "question_math": string[], "task": string, "variables": string[], "answer": object[]}, "common_mistakes": string[], "teacher_note": string, "all_correct_message": string, "break_line": number}`;
+{"error_type": string, "misconception_id": string, "title": string, "diagnosis": string, "praise_found": string, "hint_where": string, "hint_what": string, "wrong_rule": {"lhs": string, "rhs": string} | null, "contradiction_intro": string, "worked_example": {"question": string, "question_math": string[], "task": string, "variables": string[], "steps": [{"math": string, "say": string}]}, "prerequisite": {"question": string, "check_expr": string, "explain": string}, "twin": {"question_text": string, "question_math": string[], "task": string, "variables": string[], "answer": object[]}, "common_mistakes": string[], "teacher_note": string, "all_correct_message": string, "break_line": number}`;
+}
+
+export function lessonSystem(lang: Lang): string {
+  return `You write the narration for a short animated lesson (like a 60-second explainer video) that replays a Class 10 maths solution on a chalkboard. A student made a mistake and is still confused, so this must be clear, warm and complete, the way a patient teacher talks a student through it in person.
+
+The screen shows one thing at a time; you write what the teacher SAYS while it is shown:
+- intro: 2 sentences. Say what the question asks and what we will do. Do not reveal the answer.
+- wrong: 2-3 sentences. The screen shows the student's wrong line. Explain gently what went wrong and WHY it is tempting, then what the right idea is.
+- steps: exactly one entry per correct step, in order. 2-3 sentences each (25-45 words): what changed from the previous line, and WHY that move is allowed. Name the rule (e.g. "we add the like terms", "the identity a plus b whole squared").
+- recap: 2 sentences. The final answer and the one thing to remember next time.
+
+RULES
+- Write maths as SPOKEN WORDS, never symbols: "x squared plus five x", "minus four x", "a plus b, whole squared", "x equals three", "theta". No ^, *, /, =, brackets or digits glued to letters.
+- Short sentences. No markdown, no emoji, no lists.
+- Never say "easy", "simple", "obviously" or "just".
+- ${languageRule(lang)} (Since this will be spoken, write numbers and maths as words in that language's natural style, e.g. Hinglish: "x ka square", "paanch x".)
+
+Return ONLY JSON: {"intro": string, "wrong": string, "steps": string[], "recap": string}`;
 }

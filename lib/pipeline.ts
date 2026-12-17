@@ -3,12 +3,12 @@
  * The LLM proposes; code disposes.
  */
 import { askJson } from "./llm";
-import { TRANSCRIBE_SYSTEM, solveSystem, tutorSystem } from "./prompts";
+import { TRANSCRIBE_SYSTEM, solveSystem, tutorSystem, lessonSystem } from "./prompts";
 import {
   trace, verifySolutions, scanRoots, findCounterexample, evalExpr, sameExpression, normalizeMath,
   type Task, type Solution,
 } from "./mathcheck";
-import type { Lang, SolveResult, Transcription, TutorResult, TwinQuestion } from "./types";
+import type { Lang, Lesson, SolveResult, Transcription, TutorResult, TwinQuestion } from "./types";
 
 const TASKS: Task[] = ["solve_equation", "simplify", "prove_identity", "other"];
 const asTask = (t: unknown): Task => (TASKS.includes(t as Task) ? (t as Task) : "other");
@@ -203,10 +203,7 @@ ${solved.steps.map((s, i) => `${i + 1}. ${s.math}   (${s.why})`).join("\n")}`,
     hint_what: String(d.hint_what ?? ""),
     contradiction_intro: String(d.contradiction_intro ?? ""),
     counterexample,
-    worked_example: {
-      question: String(d.worked_example?.question ?? ""),
-      steps: Array.isArray(d.worked_example?.steps) ? d.worked_example.steps.map((s: any) => ({ math: String(s.math ?? ""), say: String(s.say ?? "") })) : [],
-    },
+    worked_example: verifyExample(d.worked_example, solved.task),
     prerequisite,
     twin: verifyTwin(d.twin, solved.task),
     common_mistakes: asStrings(d.common_mistakes).slice(0, 3),
@@ -218,3 +215,55 @@ ${solved.steps.map((s, i) => `${i + 1}. ${s.math}   (${s.why})`).join("\n")}`,
 }
 
 export { sameExpression };
+
+// ---------------------------------------------------------------- worked example
+/**
+ * The worked example is shown as "this is how it's done", so a false step in it would teach the
+ * wrong thing. Run it through the same checker as everything else; drop it if it fails.
+ */
+function verifyExample(raw: any, fallbackTask: Task): TutorResult["worked_example"] {
+  const empty: TutorResult["worked_example"] = { question: "", question_math: [], task: fallbackTask, variables: [], steps: [], solutions: null, final: "", verified: false };
+  if (!raw?.question || !Array.isArray(raw.steps) || !raw.steps.length) return empty;
+  const steps = raw.steps.map((x: any) => ({ math: String(x.math ?? ""), say: String(x.say ?? "") })).filter((x: { math: string }) => x.math.trim());
+  const task = TASKS.includes(raw.task) ? (raw.task as Task) : fallbackTask;
+  const question_math = asStrings(raw.question_math);
+  const variables = asStrings(raw.variables).length ? asStrings(raw.variables) : ["x"];
+  const base = { question: String(raw.question), question_math, task, variables, steps, final: steps[steps.length - 1]?.math ?? "" };
+  if (!question_math.length) return { ...base, solutions: null, verified: false };
+  if (task === "solve_equation") {
+    if (question_math.length !== 1 || variables.length !== 1) return { ...base, solutions: null, verified: false };
+    const roots = scanRoots(normalizeMath(question_math[0]), variables[0]);
+    if (!roots.length || roots.length > 4) return empty;
+    const solutions = roots.map((r) => ({ [variables[0]]: r }));
+    const t = trace({ task, question: question_math, solutions, lines: steps.map((x: { math: string }) => x.math) });
+    if (t.breakIndex !== null) return empty; // a wrong worked example is worse than none
+    return { ...base, solutions, verified: t.checkedLines > 0 };
+  }
+  if (task === "simplify" || task === "prove_identity") {
+    const t = trace({ task, question: question_math, lines: steps.map((x: { math: string }) => x.math) });
+    if (t.breakIndex !== null) return empty;
+    return { ...base, solutions: null, verified: t.checkedLines > 0 };
+  }
+  return { ...base, solutions: null, verified: false };
+}
+
+// ---------------------------------------------------------------- lesson script
+export async function lesson(input: SolveInput, solved: SolveResult, wrongLine: number | null, diagnosis: string, lang: Lang): Promise<Lesson> {
+  const n = solved.steps.length;
+  const r = await askJson<any>({
+    label: "lesson",
+    system: lessonSystem(lang),
+    user: `QUESTION: ${input.question_text || input.question_math.join(", ")}
+STUDENT'S WRONG LINE: ${wrongLine !== null ? input.lines[wrongLine] : "(none: they skipped to the solution)"}
+WHAT WENT WRONG: ${diagnosis}
+CORRECT STEPS (${n} of them; write exactly ${n} entries in "steps"):
+${solved.steps.map((x, i) => `${i + 1}. ${x.math}   (${x.why})`).join("\n")}
+FINAL ANSWER: ${solved.final_answer}`,
+    validate: (d) => (d?.intro && d?.recap && Array.isArray(d?.steps) && d.steps.length === n ? null : `need intro, recap and exactly ${n} steps`),
+  });
+  const d = r.data;
+  return {
+    intro: String(d.intro), wrong: String(d.wrong ?? ""), steps: d.steps.map(String), recap: String(d.recap),
+    llm: { provider: r.provider, model: r.model, attempts: r.attempts },
+  };
+}

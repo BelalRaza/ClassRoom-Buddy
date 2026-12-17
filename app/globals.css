@@ -111,7 +111,7 @@ h3 { margin: 28px 0 10px; font-size: 1rem; color: var(--muted); }
 .steps { padding-left: 22px; margin: 6px 0; }
 .steps li { margin: 8px 0; }
 .steps .why { display: block; font-size: .88rem; color: var(--muted); }
-.reveal { opacity: 0; animation: rise .45s ease both; }
+.reveal { animation: rise .45s ease both; } /* `both` hides it during the delay; never set opacity:0 here or it ends invisible */
 .final { font-size: 1.05rem; margin-top: 8px; }
 .twin-q { font-weight: 600; }
 .ce { display: grid; grid-template-columns: 1fr auto 1fr; gap: 8px; align-items: center; text-align: center; margin: 8px 0; }
@@ -158,3 +158,10 @@ footer a { color: inherit; }
   .edit-line { grid-template-columns: auto 1fr auto; }
   .edit-line .preview { grid-column: 2; }
 }
+
+/* worked example: try first */
+.muted { color: var(--muted); font-size: .9rem; }
+button.linkish { background: none; border: none; padding: 4px 0; color: var(--hint); text-decoration: underline; cursor: pointer; font-size: .9rem; }
+/* replay: longer spoken captions + voice status */
+.board-caption { font-size: 1rem; line-height: 1.5; }
+.board-status { font-family: ui-sans-serif, system-ui, sans-serif; font-size: .8rem; color: #9fb8a8; margin-top: 4px; }

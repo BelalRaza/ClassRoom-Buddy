@@ -49,7 +49,17 @@ export interface TutorResult {
   hint_what: string;
   contradiction_intro: string;
   counterexample: { lhs: string; rhs: string; scope: Solution; lhsValue: number; rhsValue: number } | null;
-  worked_example: { question: string; steps: { math: string; say: string }[] };
+  worked_example: {
+    question: string;
+    question_math: string[];
+    task: Task;
+    variables: string[];
+    steps: { math: string; say: string }[];
+    /** Code-computed answer for checking the student's own attempt; null if not checkable. */
+    solutions: Solution[] | null;
+    final: string;
+    verified: boolean;
+  };
   prerequisite: { question: string; answer: number | null; explain: string } | null;
   twin: TwinQuestion | null;
   common_mistakes: string[];
@@ -57,5 +67,14 @@ export interface TutorResult {
   all_correct_message: string;
   /** 0-based line the AI thinks broke; only used when the code could not check. */
   ai_break_line: number | null;
+  llm: LLMInfo;
+}
+
+/** Narration for the chalkboard replay: one entry per frame, maths written as spoken words. */
+export interface Lesson {
+  intro: string;
+  wrong: string;
+  steps: string[]; // same length as SolveResult.steps
+  recap: string;
   llm: LLMInfo;
 }
