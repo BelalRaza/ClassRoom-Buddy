@@ -72,10 +72,15 @@ The brief asks for one student who gets it quickly and one who stays confused.
 1. 💡 Where: a nudge towards the line (the line is highlighted)
 2. 💡 What: names the operation that went wrong, as a question
 3. 🧪 Test your rule: their wrong rule fails on small numbers (shown only for bugs; numbers computed by code)
-4. 🔁 Same idea, different numbers: a worked example
-5. 🎬 Step-by-step replay: a chalkboard animation of the verified solution, with voice
+4. 🔁 Same idea, different numbers: the student **tries it first** and their answer is checked by code; then the steps are revealed. The example itself is traced by the checker on the server and dropped if any step is false (a wrong "how it's done" is worse than none)
+5. 🎬 Step-by-step replay: a chalkboard animation of the verified solution, narrated like a teacher (see below)
 6. 🧩 Quick check: a tiny prerequisite question
 7. 🤝 **Honest hand-off:** *"This one is sticky, and that's okay."* Buddy writes a one-line note for a teacher ("confuses the sign of a root with the sign inside the factor") and saves the mistake on the device.
+
+**How the replay narration works (and why it was rebuilt).** The first version read the solver's one-line step notes with the browser's built-in voice. Testing it, I found three problems: it was too fast, the notes were too thin to teach anything, and Chrome's voice drops words on long sentences. Now:
+- A separate prompt writes a **lesson script meant to be heard**: an intro, why the wrong line is tempting, 2-3 sentences per step naming the rule, and a recap. Maths is written as words ("x plus three, whole squared") so nothing is read as symbols.
+- **Gemini text-to-speech** (free tier) speaks the whole lesson as **one clip** at 0.9× speed (about 140 words a minute), with a 🐢 button for 0.78×. Asking for it slowly in the prompt didn't work: the model reads the instruction aloud. I checked this by transcribing the audio, and then checked a full lesson: all 141 words were spoken, none skipped.
+- The script is requested one rung early and the audio as soon as the script arrives, so it is usually ready by the time the student reaches the replay.
 
 The last rung matters most to me. A tutor that loops forever, re-explaining the same thing, teaches a student that they are bad at maths. Buddy knows when it's failing and hands over a useful diagnosis instead.
 
@@ -92,7 +97,7 @@ A **"Skip, show me the solution"** button is always visible (exam-stressed stude
 | Student confirms the transcription | Trust OCR | Vision models tend to auto-correct student mistakes, which destroys the evidence. The prompt says "copy mistakes exactly", and the student checks |
 | "Tap the line you think is wrong" first | Explain immediately, or a multiple-choice quiz | Locating your own error is the core skill, and a tap is low effort on a phone. It also hides the AI's latency: analysis runs while the student thinks |
 | Hand-written library of 19 Class 10 misconceptions | RAG over textbooks / sample papers | RAG fixes "the model doesn't know something", but every model knows Class 10 maths. The hard part is diagnosis. A curated list also gives stable ids, so repeat mistakes can be counted |
-| Chalkboard replay in the browser, with browser voice | Generating real video (Manim / text-to-video) | Video generation is slow, needs paid APIs or a GPU, and is unreliable at maths. This is instant, free, works in any language, and every step on screen is already verified |
+| Chalkboard replay in the browser + a separate spoken lesson script + Gemini text-to-speech | Generating real video (Manim / Remotion / text-to-video) | Rendering real video takes minutes per clip on a server (Manim) or a paid cloud renderer (Remotion Lambda), and text-to-video models are unreliable at maths. Drawing on a chalkboard in the browser is instant, free and exact; every step on screen is already verified. What was weak was the *audio*, not the picture, so that is what I fixed |
 | Hinglish in v1 | English only, languages "later" | It's one prompt rule plus UI strings, and Seekho's users think in Hindi |
 | Mistake history in `localStorage` only | A database plus an onboarding questionnaire | Students describe themselves poorly; behaviour (hints needed, repeat mistakes) is a better signal. Class 10 students are minors, so under India's DPDP Act and Rules (2025) storing their data server-side needs verifiable parental consent. A prototype shouldn't collect it |
 | Keys only on the server, free models only, per-IP rate limit | A key in the browser | The evaluator never sees a key. OpenRouter is restricted in code to `:free` models, so a misconfiguration can't spend money |
@@ -154,7 +159,8 @@ A **"Skip, show me the solution"** button is always visible (exam-stressed stude
 - **Pedagogy quality is not verified**: hints and explanations come from a free model. They can be vague or, rarely, give too much away. Only the maths is checked.
 - **Free tier reliability**: when every provider is overloaded, the app shows "the free AI models are busy" and a retry button.
 - **Hinglish only**: other Indian languages need UI strings and a quality check by native speakers.
-- **Voice** uses whatever the device has; some phones have no Indian-English voice.
+- **Voice quota**: Gemini's free text-to-speech allows only a few dozen requests a day per model. Each replay is one request, and the server skips a model for 30 minutes after it reports a used-up quota. When all are used up, the replay falls back to the device voice, which is robotic and on some phones has no Indian-English voice.
+- **Board timing is estimated**: the board moves on in proportion to word count through one audio clip, so a frame can change a second early or late.
 
 ## 8. What I'd do next
 
@@ -182,7 +188,8 @@ Handy scripts: `npx tsx scripts/try-pipeline.ts t1 hinglish` runs the analysis f
 |---|---|
 | `lib/mathcheck.ts` | The dye tracer, answer verification, root scan, counterexamples, answer parsing |
 | `lib/llm.ts` | Free-tier fallback chain: Gemini models → Groq → OpenRouter `:free`, with timeouts and validation |
-| `lib/prompts.ts` | Three single-job prompts: transcribe, solve, tutor |
+| `lib/prompts.ts` | Single-job prompts: transcribe, solve, tutor, and the spoken lesson script |
+| `lib/tts.ts` | Gemini text-to-speech with its own fallback chain and quota cool-off |
 | `lib/pipeline.ts` | Server flow: read → solve (verified) → trace → tutor (verified) |
 | `lib/misconceptions.ts` | Curated Class 10 misconception library (replaces RAG) |
 | `app/page.tsx` | The student flow: confirm → locate → hint ladder → twin → wrap-up |
