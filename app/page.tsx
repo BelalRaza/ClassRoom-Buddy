@@ -57,6 +57,10 @@ export default function Home() {
   // One script per language, fetched on demand (the replay has its own English/Hinglish switch).
   const [lessons, setLessons] = useState<Partial<Record<Lang, Lesson>>>({});
   const lessonAsked = useRef(new Set<string>());
+  const lessonsRef = useRef(lessons);
+  lessonsRef.current = lessons;
+  /** Runs (per language) where the student has shown they're struggling, so the voice is worth making. */
+  const voiceWanted = useRef(new Set<string>());
   const [pendingTap, setPendingTap] = useState<number | "none" | null>(null);
   const [fixOpen, setFixOpen] = useState(false);
   const [fixText, setFixText] = useState("");
@@ -197,22 +201,47 @@ export default function Home() {
       .then((ls) => {
         if (id !== runId.current) return;
         setLessons((m) => ({ ...m, [l]: ls }));
-        // Start the voice now: it takes ~15-25 s and the student is still on an earlier card.
-        // Same string the player builds, so the player reuses this request.
-        fetchVoice(narration(buildFrames({
-          question: t.question_text || t.question_math.join(", "),
-          wrongLine: breakLine !== null ? t.lines[breakLine] : undefined,
-          wrongNote: tut.diagnosis, steps: solved.steps, answer: solved.final_answer, lesson: ls,
-          title: T.replayTitle, answerLabel: T.answer,
-        })), l);
+        if (voiceWanted.current.has(key)) voiceFor(ls, l);
       })
       .catch(() => { if (id === runId.current) setLessons((m) => ({ ...m, [l]: fallback })); }); // replay still works with the short notes
   }
 
+  /** Start making the replay's voice. Same string the player builds, so the player reuses this request. */
+  function voiceFor(ls: Lesson, l: Lang) {
+    if (!solved || !tut) return;
+    fetchVoice(narration(buildFrames({
+      question: t.question_text || t.question_math.join(", "),
+      wrongLine: breakLine !== null ? t.lines[breakLine] : undefined,
+      wrongNote: tut.diagnosis, steps: solved.steps, answer: solved.final_answer, lesson: ls,
+      title: T.replayTitle, answerLabel: T.answer,
+    })), l);
+  }
+
+  /**
+   * First sign of struggle (a wrong tap, "No idea", "Still confused"): start the voice now, a minute
+   * or more before the replay is reached. Not earlier: the daily voice quota is small, and a student
+   * who spots and fixes the mistake straight away never opens the replay.
+   */
+  function warmVoice(l: Lang = lang) {
+    const key = `${runId.current}:${l}`;
+    if (voiceWanted.current.has(key)) return;
+    voiceWanted.current.add(key);
+    const ls = lessonsRef.current[l];
+    if (ls) voiceFor(ls, l);
+    else ensureLesson(l); // the voice starts when the script arrives
+  }
+
+  // The script depends only on the maths (question, broken line, diagnosis), never on the student's
+  // clicks, so it is written as soon as the diagnosis is in. Text models are cheap; this costs nothing visible.
+  useEffect(() => {
+    if (solved && tut && !allCorrect) ensureLesson(lang);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [solved, tut]);
+
   function nextRung() {
     const r = ladder[Math.min(rungPos, ladder.length - 1)];
     if (!r) return;
-    if (r === "contradiction" || r === "example" || r === "replay") ensureLesson();
+    warmVoice();
     setRungPos((p) => p + 1);
     setHints((h) => h + 1);
     if (r === "hint_where" || r === "hint_what") setHighlight(breakLine);
