@@ -161,7 +161,7 @@ A **"Skip, show me the solution"** button is always visible (exam-stressed stude
 - **Pedagogy quality is not verified**: hints and explanations come from a free model. They can be vague or, rarely, give too much away. Only the maths is checked.
 - **Free tier reliability**: when every provider is overloaded, the app shows "the free AI models are busy" and a retry button.
 - **Hinglish only**: other Indian languages need UI strings and a quality check by native speakers.
-- **Voice quota**: Gemini's free text-to-speech allows only a few dozen requests a day per model. Each replay is one request, and the server skips a model for 30 minutes after it reports a used-up quota. When all are used up, the replay falls back to the device voice, which is robotic and on some phones has no Indian-English voice.
+- **Voice quota**: Gemini's free text-to-speech allows only a few dozen requests a day per model. Each replay is one request. The server can fall back through several Gemini keys (`GEMINI_API_KEYS`): it stays on one key until that key's quota runs out, then moves to the next, wrapping around after the last. There is a separate pointer per model, because quota is counted per model. How long a key is skipped comes from Google's own error: a per-minute limit for its retry delay, a per-day limit until the daily reset at midnight Pacific (13:30 IST). When all are used up, the replay falls back to the device voice, which is robotic and on some phones has no Indian-English voice.
 - **Board timing is estimated**: the board moves on in proportion to word count through one audio clip, so a frame can change a second early or late.
 
 ## 8. What I'd do next

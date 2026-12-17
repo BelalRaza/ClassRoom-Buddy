@@ -1,3 +1,4 @@
+import { geminiKeys, keysFor, markLimited, markOk } from "./keys";
 /**
  * Free-tier LLM fallback chain: several Gemini models, then Groq, then OpenRouter.
  *
@@ -28,7 +29,7 @@ function list(env: string | undefined, fallback: string): string[] {
 
 function providers(): Provider[] {
   const out: Provider[] = [];
-  const g = process.env.GEMINI_API_KEY, q = process.env.GROQ_API_KEY, o = process.env.OPENROUTER_API_KEY;
+  const g = geminiKeys().length ? "pool" : "", q = process.env.GROQ_API_KEY, o = process.env.OPENROUTER_API_KEY;
   // Fast model first: the code checker rejects wrong answers, so a cheap model is safe to try first
   // and a stronger one only runs when the cheap one fails a check.
   if (g) for (const m of list(process.env.GEMINI_MODELS, "gemini-3.1-flash-lite,gemini-3-flash-preview,gemini-flash-lite-latest")) out.push({ name: "gemini", model: m, key: g });
@@ -51,11 +52,11 @@ export function extractJson(text: string): unknown {
 async function callGemini(p: Provider, req: LLMRequest<unknown>, signal: AbortSignal): Promise<string> {
   const parts: unknown[] = [{ text: req.user }];
   if (req.image) parts.push({ inline_data: { mime_type: req.image.mime, data: req.image.base64 } });
-  const send = (thinking: boolean) =>
+  const send = (key: string, thinking: boolean) =>
     fetch(`https://generativelanguage.googleapis.com/v1beta/models/${p.model}:generateContent`, {
       method: "POST",
       signal,
-      headers: { "content-type": "application/json", "x-goog-api-key": p.key },
+      headers: { "content-type": "application/json", "x-goog-api-key": key },
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: req.system }] },
         contents: [{ role: "user", parts }],
@@ -68,10 +69,19 @@ async function callGemini(p: Provider, req: LLMRequest<unknown>, signal: AbortSi
         },
       }),
     });
-  let res = await send(true);
-  if (res.status === 400) res = await send(false); // model without thinking controls
-  const body = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`${res.status} ${body?.error?.message ?? ""}`.slice(0, 160));
+  // Key pool: a 429 (this project's quota is used up) comes back fast, so try the next key at once.
+  const pool = keysFor(p.model);
+  if (!pool.length) throw new Error("429 every key's quota for this model is used up (cooling off)");
+  let res: Response | null = null, body: any = {};
+  for (const { key, i } of pool) {
+    res = await send(key, true);
+    if (res.status === 400) res = await send(key, false); // model without thinking controls
+    body = await res.json().catch(() => ({}));
+    if (res.status !== 429) { if (res.ok) markOk(i, p.model); break; }
+    markLimited(i, p.model, body);
+    console.warn(`[keys] ${p.model}: key #${i + 1} hit its quota, moving to the next key`);
+  }
+  if (!res!.ok) throw new Error(`${res!.status} ${body?.error?.message ?? ""}`.slice(0, 160));
   const out = (body?.candidates?.[0]?.content?.parts ?? []).filter((x: any) => !x.thought && x.text).map((x: any) => x.text).join("");
   if (!out) throw new Error(`empty response (${body?.candidates?.[0]?.finishReason ?? "no candidate"})`);
   return out;

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "tsx tests/tracer.test.ts"
+    "test": "tsx tests/tracer.test.ts && tsx tests/keys.test.ts"
   },
   "dependencies": {
     "katex": "^0.19.1",
