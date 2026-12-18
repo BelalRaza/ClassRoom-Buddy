@@ -59,15 +59,20 @@ The brief asks for two kinds of student: one who gets it quickly and one who sta
 ```
  Take a photo ──► Check what Buddy read ──► "Where do you think it went wrong? Tap the line."
                                                   │
-                         ┌────────────────────────┴────────────────────────┐
-                    taps the right line                           taps a correct line / "no idea"
-                         │                                                  │
-                 rewrite that line ✓                              hint ladder, one rung at a time
-                         │                                                  │
-                         └──────────► a "twin" question (same idea, new numbers) ◄──┘
+                         ┌────────────────────────┴───────────────────────────────┐
+                taps the wrong line                                taps a correct line / "no idea"
+                         │                                                        │
+            rewrites it ✓ (code checks)                              hint ladder, up to 7 rungs
+                         │                                            ┌───────────┴─────────────┐
+                         │                                   fixes the line, or          reaches rung 7:
+                         │                                 opens the full solution       honest hand-off
+                         ▼                                            ▼
+                      a "twin" question (same idea, new numbers), 2 tries
+                         │                                            │
+                solved ✓ → wrap-up                     missed twice → honest hand-off
 ```
 
-**Riya gets it quickly.** Buddy asks her to tap the line she thinks is wrong. She taps line 1, which is correct. Buddy praises her and asks her to rewrite it, and code checks the rewrite. She then gets a **twin question** (same idea, new numbers) and solves it. Total time: about a minute.
+**Riya gets it quickly.** Buddy asks her to tap the line she thinks is wrong. She taps line 1, the line that really is wrong. Buddy praises her and asks her to rewrite it, and code checks the rewrite. She then gets a **twin question** (same idea, new numbers) and solves it. Total time: about a minute.
 
 **Arjun stays confused.** He taps a line that is actually fine. Buddy tells him so (that's useful information too) and starts a **hint ladder**. Each rung explains the idea **in a new way** instead of repeating itself louder:
 
@@ -83,7 +88,7 @@ The brief asks for two kinds of student: one who gets it quickly and one who sta
 
 The last rung matters most to me. A tutor that loops forever teaches a student that they are bad at maths. Buddy knows when it is not working and hands over a useful note instead.
 
-A **"Show full solution"** button is always visible, because exam-stressed students need an exit. But every path ends with the twin question: that's how we know they learned it, not just read it.
+A **"Show full solution"** button is always visible, because exam-stressed students need an exit. But after a fixed line or the full solution, there is always a twin question with **2 tries**: that's how we know they learned it, not just read it. Missing it twice, or reaching rung 7, ends with the honest hand-off instead of another loop.
 
 ## Features
 
@@ -93,7 +98,7 @@ A **"Show full solution"** button is always visible, because exam-stressed stude
 | 🎯 **"Tap the wrong line"** | The student finds the mistake first, before any explanation | Finding your own error is the real skill, and the analysis runs while they think |
 | ✅ **Code-checked maths** | Every line gets a ✓ or ✗ from code, not from the AI's opinion | Telling a nervous student a correct line is wrong does real harm |
 | 🪜 **Hint ladder** | 7 rungs, each a different way of explaining | Repeating the same explanation louder doesn't help |
-| 🔁 **Twin question** | A fresh question with the same idea; the answer is computed by code | Proves the student learned it |
+| 🔁 **Twin question** | A fresh question with the same idea, 2 tries; the answer is computed by code | Proves the student learned it |
 | 🎬 **Chalkboard replay with voice** | An animated, narrated walk-through of the correct steps, with speed control (0.75× to 1.5×) | Some students need to see and hear it |
 | 🗣️ **Hinglish** | All text and the voice in Hinglish, spoken from Devanagari so it sounds natural | Seekho's learners think in Hindi |
 | 🤔 **Ask a doubt** | A floating chat button for the questions students won't ask in class: *"yeh 6x kahan se aaya?"* | Guides with questions, never just hands over the answer, and every equation in a reply is checked by code |
